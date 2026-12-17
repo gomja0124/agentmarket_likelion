@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "find:lab": "node backend/scripts/find-local.js",
+    "test:lab": "node --test --test-isolation=none backend/test/browse.test.js backend/test/model-specs.test.js backend/test/local-inventory.test.js",
+    "test:codex": "pwsh -NoProfile -File backend/scripts/check-codex.ps1",
+    "start:lab": "node backend/scripts/local-market.js",
     "start:api": "npm --prefix backend run start:api",
     "dev:frontend": "npm --prefix frontend run dev",
     "test": "npm run test:backend && npm run test:frontend",

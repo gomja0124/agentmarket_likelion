@@ -1,13 +1,17 @@
 // Keep model aliases aligned with backend/server/model-matching.js.
 export function modelTokens(value) {
   return String(value || '').normalize('NFKC').toLowerCase()
-    .replace(/아이폰/g, ' iphone ').replace(/아이패드/g, ' ipad ')
-    .replace(/갤럭시/g, ' galaxy ').replace(/태블릿|타블렛/g, ' tablet ')
+    .replace(/갤탭/g, ' galaxy tab ').replace(/갤\s*럭시/g, ' galaxy ')
+    .replace(/아이\s*폰/g, ' iphone ').replace(/아이\s*패드/g, ' ipad ')
+    .replace(/태블릿|타블렛/g, ' tablet ')
     .replace(/울트라/g, ' ultra ').replace(/플러스|\+/g, ' plus ')
     .replace(/프로/g, ' pro ').replace(/맥스/g, ' max ')
     .replace(/에어/g, ' air ').replace(/미니/g, ' mini ')
     .replace(/폴드/g, ' fold ').replace(/플립/g, ' flip ').replace(/탭/g, ' tab ')
     .replace(/세대|인치|\binch(?:es)?\b|\bgen(?:eration)?\b/g, ' ')
+    .replace(/galaxy(?=tab|s\d|z)/g, 'galaxy ').replace(/tab(?=s\d)/g, 'tab ')
+    .replace(/promax/g, 'pro max').replace(/ipad(?=air|pro|mini)/g, 'ipad ')
+    .replace(/z(?=fold|flip)/g, 'z ')
     .replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)([a-z])/g, '$1 $2')
     .replace(/[^a-z0-9.]+/g, ' ').trim().split(/\s+/).filter(Boolean);
 }

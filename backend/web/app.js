@@ -266,7 +266,8 @@ export function createWebServer(options = {}) {
       }
       if (path === '/config.js') {
         response.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
-        response.end("window.AGENT_MARKET_API_BASE = ''; window.AGENT_MARKET_WEB_AUTH = true;"); return;
+        response.end("window.AGENT_MARKET_API_BASE = ''; window.AGENT_MARKET_WEB_AUTH = true;" +
+          (options.localLab ? ' window.AGENT_MARKET_LOCAL_LAB = true;' : '')); return;
       }
       if (/^\/src\/[a-z0-9-]+\.js$/.test(path)) { await serveFile(response, path.slice(1), 'text/javascript; charset=utf-8'); return; }
       if (path === '/src/styles.css') { await serveFile(response, 'src/styles.css', 'text/css; charset=utf-8'); return; }

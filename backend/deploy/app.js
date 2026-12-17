@@ -40,7 +40,7 @@ export async function startDeployment(options = {}) {
   const dbPath = options.dbPath || process.env.AGENT_MARKET_DB_PATH || '/data/agent-market.sqlite';
   const webSecret = options.webSecret || process.env.AGENT_MARKET_WEB_SECRET || '';
   const seed = options.seed ?? true;
-  const configuredOrigin = options.origin || process.env.AGENT_MARKET_WEB_URL ||
+  const configuredOrigin = options.localLab ? '' : options.origin || process.env.AGENT_MARKET_WEB_URL ||
     (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
   if (webSecret.length < 16) throw new Error('AGENT_MARKET_WEB_SECRET은 16자 이상이어야 합니다.');
   if (process.env.RAILWAY_PROJECT_ID && process.env.RAILWAY_VOLUME_MOUNT_PATH !== '/data') {
@@ -71,13 +71,13 @@ export async function startDeployment(options = {}) {
   try {
     await listen(gateway, port, host);
     const origin = configuredOrigin || `http://127.0.0.1:${gateway.address().port}`;
-    api = createApiServer({ dbPath, seed, auth: { mode: 'strict', webSecret }, corsOrigin: origin });
+    api = createApiServer({ dbPath, seed, requireVerifiedListings: options.localLab ? true : undefined, auth: { mode: 'strict', webSecret }, corsOrigin: origin });
     await listen(api, 0, '127.0.0.1');
     const apiUrl = `http://127.0.0.1:${api.address().port}`;
-    web = createWebServer({ dbPath, seed, origin, webSecret, apiUrl });
+    web = createWebServer({ dbPath, seed, origin, webSecret, apiUrl, localLab: options.localLab });
     await listen(web, 0, '127.0.0.1');
     webPort = web.address().port;
-    mcp = createMcpHttpServer({ apiUrl, webUrl: origin,
+    mcp = createMcpHttpServer({ apiUrl, webUrl: origin, localLab: options.localLab,
       rateLimitPerMinute: Number(process.env.MCP_RATE_LIMIT_PER_MINUTE || 120) });
     await listen(mcp, 0, '127.0.0.1');
     mcpPort = mcp.address().port;

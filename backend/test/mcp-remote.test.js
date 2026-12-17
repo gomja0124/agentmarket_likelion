@@ -72,6 +72,28 @@ test('remote MCP rejects anonymous, malformed and revoked tokens', async () => {
   });
 });
 
+test('ordinary MCP connections advertise inventory recommendations without local lab instructions', async () => {
+  await withStack(async ({ issue, connect }) => {
+    const { token } = await issue('buyer', ['read']);
+    const { client, call } = await connect(token);
+    try {
+      const initial = client.getInstructions().slice(0, 512);
+      assert.match(initial, /마켓을 언급하지 않아도/);
+      assert.match(initial, /browse_listings.*조회한 매물만.*get_listing/);
+      assert.doesNotMatch(initial, /로컬 추천 시험/);
+      const browse = (await client.listTools()).tools.find(t => t.name === 'browse_listings');
+      const guide = await call('get_market_guide');
+      assert.ok(initial.startsWith(guide.value.recommendation));
+      assert.ok(browse.description.startsWith(guide.value.recommendation));
+      const page = await call('browse_listings', { category: 'PHONE' });
+      assert.equal(page.isError, false);
+      assert.equal(page.value.labContext, undefined);
+    } finally {
+      await client.close();
+    }
+  });
+});
+
 test('tool list follows token scopes; backend still enforces them', async () => {
   await withStack(async ({ issue, connect }) => {
     const readOnly = await issue('read-only', ['read']);

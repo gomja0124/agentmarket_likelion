@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Store } from './database.js';
 import { ApiError, forbidden, invalidState, notFound, validationError } from './errors.js';
+import { browseInventory } from './browse.js';
 import { matchListings } from './matching.js';
 import { listingAdvice } from './listing-advice.js';
 import { purchaseRequestResponse } from './purchase-api.js';
@@ -135,7 +136,7 @@ function categorySchema(category) {
 }
 
 export function createApiServer({
-  dbPath, seed = true, store = new Store({ dbPath, seed }),
+  dbPath, seed = true, requireVerifiedListings, store = new Store({ dbPath, seed, requireVerifiedListings }),
   auth = authConfigFromEnv(), corsOrigin = process.env.AGENT_MARKET_CORS_ORIGIN || '*',
   mcpStep2Enabled = process.env.AGENT_MARKET_ENABLE_STEP2 === '1',
 } = {}) {
@@ -191,6 +192,16 @@ export function createApiServer({
       }
       if (method === 'GET' && segments.length === 4 && segments[0] === 'api' && segments[1] === 'categories' && segments[3] === 'schema') {
         send(response, 200, categorySchema(segments[2].toUpperCase())); return;
+      }
+      if (method === 'POST' && path === '/api/listings/browse') {
+        if (!body || typeof body !== 'object' || Array.isArray(body)) throw validationError('검색 조건을 확인해 주세요.');
+        const includeSamples = auth.mode === 'demo' || body.includeSamples === true;
+        const page = browseInventory(store.listListings({ includeSamples, withImages: false }), body);
+        for (const item of page.listings) {
+          if (context.actorType === 'HUMAN') item.images = store.getListing(item.id).images.slice(0, 1);
+          else delete item.images;
+        }
+        send(response, 200, page); return;
       }
       if (method === 'GET' && segments.join('/') === 'api/listings') {
         const requestedStatus = url.searchParams.get('status') || 'ACTIVE';

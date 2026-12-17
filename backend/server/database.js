@@ -4,6 +4,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { DEMO_USER_ID, PRESENTATION_SELLER_ID, SEED_SELLER_ID, seedListings } from './seed.js';
+import { matchesModel } from './model-matching.js';
+import { modelDetails } from './model-specs.js';
 import { matchDemand } from './reverse-market.js';
 
 const migrationPaths = ['./migrations/001_step1.sql', './migrations/002_agent_tokens.sql', './migrations/003_reverse_market.sql', './migrations/004_web_auth.sql', './migrations/005_recovery.sql', './migrations/006_connection_messages.sql']
@@ -35,6 +37,7 @@ function listingFromRow(row) {
   return {
     id: row.id, sellerId: row.seller_id, draftId: row.draft_id, title: row.title,
     description: row.description, category: row.category, brand: row.brand, model: row.model,
+    ...modelDetails(row),
     storageGb: row.storage_gb, condition: row.condition, accessories: row.accessories,
     priceKrw: row.price_krw, images: parseJson(row.images_json), missingFields: parseJson(row.missing_fields_json),
     isSample: [SEED_SELLER_ID, PRESENTATION_SELLER_ID].includes(row.seller_id),
@@ -50,6 +53,7 @@ function draftFromRow(row) {
   return {
     id: row.id, sellerId: row.seller_id, source: row.source, title: row.title,
     description: row.description, category: row.category, brand: row.brand, model: row.model,
+    ...modelDetails(row),
     storageGb: row.storage_gb, condition: row.condition, accessories: row.accessories,
     priceKrw: row.price_krw, images: parseJson(row.images_json), missingFields: parseJson(row.missing_fields_json),
     nextQuestions: parseJson(row.next_questions_json), status: row.status,
@@ -236,12 +240,16 @@ export class Store {
     });
   }
 
-  listListings({ status = 'ACTIVE', query = '', includeSamples = true } = {}) {
-    const search = `%${query.trim().toLowerCase()}%`;
-    return this.db.prepare(`SELECT * FROM listings WHERE status = ?
-      AND (? = 1 OR seller_id NOT IN (?, ?))
-      AND (? = '' OR lower(coalesce(title, '') || ' ' || coalesce(model, '') || ' ' || coalesce(brand, '')) LIKE ?)
-      ORDER BY created_at DESC, id`).all(status, includeSamples ? 1 : 0, SEED_SELLER_ID, PRESENTATION_SELLER_ID, query.trim(), search)
+  listListings({ status = 'ACTIVE', query = '', includeSamples = true, withImages = true } = {}) {
+    const term = query.trim().toLowerCase();
+    // Skip image blobs until we know which listings are on the requested page.
+    const columns = withImages ? '*' : `id, seller_id, draft_id, title, description, category, brand, model, storage_gb,
+      condition, accessories, price_krw, '[]' AS images_json, missing_fields_json, status, sold_at,
+      seller_attested_at, availability_checked_at, published_at, created_at, updated_at`;
+    return this.db.prepare(`SELECT ${columns} FROM listings WHERE status = ? AND (? = 1 OR seller_id NOT IN (?, ?)) ORDER BY created_at DESC, id`)
+      .all(status, includeSamples ? 1 : 0, SEED_SELLER_ID, PRESENTATION_SELLER_ID)
+      .filter(row => !term || [row.title, row.brand, row.model].some(value => value?.toLowerCase().includes(term))
+        || matchesModel(row.model, term))
       .map(listingFromRow).filter(listing => this.isPublicListing(listing));
   }
 

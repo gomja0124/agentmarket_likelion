@@ -67,7 +67,7 @@ class RateLimiter {
 
 export function createMcpHttpServer({
   apiUrl, webUrl = '', timeoutMs = 15_000,
-  rateLimitPerMinute = 120, path = '/mcp',
+  rateLimitPerMinute = 120, path = '/mcp', localLab = false,
 } = {}) {
   const limiter = new RateLimiter(rateLimitPerMinute, 60_000);
 
@@ -124,7 +124,7 @@ export function createMcpHttpServer({
       return;
     }
 
-    const mcp = createAgentMarketServer({ api: auth.api, webUrl, scopes: auth.identity.scopes });
+    const mcp = createAgentMarketServer({ api: auth.api, webUrl, scopes: auth.identity.scopes, localLab });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     response.on('close', () => { transport.close().catch(() => {}); mcp.close().catch(() => {}); });
     try {

@@ -88,3 +88,11 @@ test('structured clients stay compatible and natural-language patches preserve u
   assert.equal(value.nextQuestions.length, 1);
   assert.match(value.nextQuestions[0], /제품 상태/);
 });
+
+test('MCP can repeat a model in English without dropping the equivalent Korean constraint', () => {
+  const naturalLanguageRequest = '아이폰15프로 80만원 이하 찾아줘';
+  const query = modelQuery => parse({ naturalLanguageRequest, knownConstraints: { modelQuery } });
+  assert.equal(query('iPhone 15 Pro').modelQuery, 'iPhone 15 Pro');
+  assert.equal(query('아이폰 15 프로').modelQuery, '아이폰 15 프로');
+  assert.equal(query('iPhone 15 Pro Max').modelQuery, null);
+});

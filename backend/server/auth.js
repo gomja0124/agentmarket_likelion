@@ -82,7 +82,7 @@ export function authenticate(request, store, config, now = new Date().toISOStrin
 
 /** 경로별 필요 scope. 토큰 기반 AGENT에만 적용되고 HUMAN은 제한 없음. */
 export function requiredScope(method, path) {
-  if (method === 'GET') return 'read';
+  if (method === 'GET' || (method === 'POST' && path === '/api/listings/browse')) return 'read';
   if (path.endsWith('/search')) return 'search';
   if (path.endsWith('/confirm') && path.startsWith('/api/purchase-requests/')) return 'purchase:confirm';
   if (path.startsWith('/api/listing-drafts') || /^\/api\/listings\/[^/]+\/drafts$/.test(path)) return 'listing:write';

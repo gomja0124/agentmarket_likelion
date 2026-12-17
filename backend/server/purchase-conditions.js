@@ -1,8 +1,14 @@
+import { modelTokens } from './model-matching.js';
 import { validationError } from './errors.js';
 
 const fields = ['category', 'modelQuery', 'maxBudgetKrw', 'storageGb', 'conditionPreferences'];
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const same = (field, a, b) => {
+  if (field === 'modelQuery' && typeof a === 'string' && typeof b === 'string' && modelTokens(a).length) {
+    return modelTokens(a).join(' ') === modelTokens(b).join(' ');
+  }
+  return JSON.stringify(a) === JSON.stringify(b);
+};
 
 // Conservative extraction for the Step 1 contract. External Agents can supply
 // structured values for expressions outside this supported vocabulary.
@@ -29,21 +35,33 @@ export function structurePurchaseConditions(payload, existing = {}) {
     if (unique.length === 1) extracted[field] = unique[0];
     else if (unique.length > 1) ambiguous.add(field);
   };
-  const phone = /핸드폰|휴대폰|스마트폰|아이폰|갤럭시\s*(?:s\d|z\s*(?:폴드|플립))|\b(?:phone|iphone)\b/i.test(input);
-  const tablet = /태블릿|타블렛|아이패드|갤럭시\s*(?:탭|tab)|\b(?:tablet|ipad)\b/i.test(input);
+  // Strip amounts before reading generation numbers (e.g. "iPad 256GB").
+  const modelInput = input.normalize('NFKC')
+    .replace(/\d[\d,]*(?:\.\d+)?\s*(?:만\s*원|원|krw|gb|기가|tb|테라)(?:바이트)?/gi, ' ')
+    .replace(/(아이\s*폰|아이\s*패드|갤\s*럭시)/g, name => name.replace(/\s/g, ''))
+    .replace(/갤탭/gi, '갤럭시 탭').replace(/갤럭시/gi, 'Galaxy ')
+    .replace(/아이패드/gi, 'iPad ').replace(/아이폰/gi, 'iPhone ')
+    .replace(/(s\s*\d+)\s*\+/gi, '$1 Plus').replace(/\b(s)\s+(\d+)/gi, '$1$2')
+    .replace(/(?:galaxy\s*)?(?:탭|tab)\s*(?=s\d)/gi, 'Galaxy Tab ')
+    .replace(/(^|\s)(?:galaxy\s*)?(?:z\s*)?(플립|폴드|flip|fold)\s*(\d*)/gi, '$1Galaxy Z $2 $3')
+    .replace(/(^|\s)(s\d{2})(?!\d)/gi, (all, space, series, index, text) =>
+      /(?:galaxy|tab)\s*$/i.test(text.slice(0, index)) ? all : space + 'Galaxy ' + series);
+  const phone = /핸드폰|휴대폰|스마트폰|(?:^|\s)폰(?:$|\s|을|이|은|좀)|\bphone\b|iphone|galaxy\s*(?:[sa]\d|z\s*(?:폴드|플립|fold|flip))/i.test(modelInput);
+  const tablet = /태블릿|타블렛|\btablet\b|ipad|galaxy\s*(?:탭|tab)/i.test(modelInput);
   candidates('category', [phone && 'PHONE', tablet && 'TABLET'].filter(Boolean));
 
   const models = [];
-  const modelPattern = /(?:아이패드|ipad)(?:\s*(?:프로|pro|에어|air|미니|mini))?(?:\s*\d+(?:\.\d+)?)?|(?:아이폰|iphone)(?:\s*\d+)?(?:\s*(?:프로\s*맥스|pro\s*max|프로|pro|플러스|plus|미니|mini))?|(?:갤럭시|galaxy)\s*(?:탭|tab)(?:\s*s\d+)?(?:\s*(?:fe|울트라|ultra|플러스|plus))?|(?:갤럭시|galaxy)\s*s\d+(?:\s*(?:fe|울트라|ultra|플러스|plus))?/gi;
-  const modelInput = input.replace(/\d[\d,]*(?:\.\d+)?\s*(?:만\s*원|원|krw|gb|기가|tb|테라)(?:바이트)?/gi, ' ');
+  const modelPattern = /ipad(?:\s*(?:프로|pro|에어|air|미니|mini))?(?:\s*\d+(?:\.\d+)?)?|iphone(?:\s*(?:se\s*\d*|\d+))?(?:\s*(?:프로\s*맥스|pro\s*max|프로|pro|플러스|plus|미니|mini))?|galaxy\s*(?:탭|tab)(?:\s*s\d+)?(?:\s*(?:fe|울트라|ultra|플러스|plus))?|galaxy\s*[sa]\d+(?:\s*(?:fe|울트라|ultra|플러스|plus))?|galaxy\s*z\s*(?:flip|fold|플립|폴드)\s*\d*/gi;
   for (const match of modelInput.matchAll(modelPattern)) {
-    models.push(match[0].replace(/아이패드/gi, 'iPad').replace(/아이폰/gi, 'iPhone')
-      .replace(/갤럭시/gi, 'Galaxy').replace(/탭/g, 'Tab').replace(/프로/g, 'Pro')
+    models.push(match[0].replace(/탭/g, 'Tab').replace(/프로/g, 'Pro')
       .replace(/에어/g, 'Air').replace(/미니/g, 'mini').replace(/맥스/g, 'Max')
-      .replace(/울트라/g, 'Ultra').replace(/플러스/g, 'Plus').replace(/\s+/g, ' ').trim());
+      .replace(/플립/g, 'Flip').replace(/폴드/g, 'Fold')
+      .replace(/울트라/g, 'Ultra').replace(/플러스/g, 'Plus')
+      .replace(/(\d)(pro|plus|mini|ultra|fe)/gi, '$1 $2').replace(/pro\s*max/gi, 'Pro Max')
+      .replace(/\s+/g, ' ').trim());
   }
   candidates('modelQuery', models);
-  if (!models.length && /모델|model/i.test(input)) ambiguous.add('modelQuery');
+  if (!models.length && /모델|model/i.test(input) && !/(?:모델|model)(?:명)?(?:은|는|에)?\s*(?:무관|상관\s*없|관계\s*없|없이)/i.test(input)) ambiguous.add('modelQuery');
 
   const budgets = [];
   const money = /(\d[\d,]*(?:\.\d+)?)\s*(만\s*원|만원|원|krw)\s*(이하|이내|까지|미만|이상|초과)?/gi;
@@ -72,7 +90,9 @@ export function structurePurchaseConditions(payload, existing = {}) {
   if (/새것\s*같|새\s*것\s*같|거의\s*새|like_new/i.test(input)) states.push('LIKE_NEW');
   if (/양호|좋음|좋은\s*상태|good/i.test(input)) states.push('GOOD');
   if (/사용감|fair/i.test(input)) states.push('FAIR');
-  if (states.length === 1) extracted.conditionPreferences = states;
+  if (/상태(?:가|는)?\s*(?:좋(?:은|고|아)|괜찮은)|깨끗한|좋음\s*이상|사용감\s*(?:적|없는)/.test(input)) {
+    extracted.conditionPreferences = ['LIKE_NEW', 'GOOD'];
+  } else if (states.length === 1) extracted.conditionPreferences = states;
   else if (states.length > 1 || /상태|깨끗|미개봉/.test(input)) ambiguous.add('conditionPreferences');
 
   // Negated constraints require an explicit structured answer rather than
@@ -86,14 +106,14 @@ export function structurePurchaseConditions(payload, existing = {}) {
   for (const field of fields) {
     const supplied = Object.hasOwn(payload, field) ? payload[field] : known[field];
     const explicit = Object.hasOwn(payload, field) || Object.hasOwn(known, field);
-    if (Object.hasOwn(payload, field) && Object.hasOwn(known, field) && !same(payload[field], known[field])) {
+    if (Object.hasOwn(payload, field) && Object.hasOwn(known, field) && !same(field, payload[field], known[field])) {
       throw validationError('구조화 조건이 서로 충돌합니다.', { field });
     }
     // Explicit null/empty means the user cleared this constraint. A concrete
     // value conflicting with the same message must be clarified.
     if (explicit) {
       const empty = supplied == null || supplied === '' || (Array.isArray(supplied) && !supplied.length);
-      if (!empty && Object.hasOwn(extracted, field) && !same(supplied, extracted[field])) ambiguous.add(field);
+      if (!empty && Object.hasOwn(extracted, field) && !same(field, supplied, extracted[field])) ambiguous.add(field);
       else if (empty || !Object.hasOwn(extracted, field)) ambiguous.delete(field);
       result[field] = supplied;
     } else if (Object.hasOwn(extracted, field)) result[field] = extracted[field];

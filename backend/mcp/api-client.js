@@ -76,7 +76,7 @@ export class AgentMarketApi {
     for (const [key, value] of Object.entries(fields)) if (value != null && value !== '') params.set(key, String(value));
     return this.get(`/api/listing-advice?${params}`);
   }
-  listListings(query = '', includeSamples = false) { return this.get(`/api/listings?status=ACTIVE${query ? `&q=${encodeURIComponent(query)}` : ''}${includeSamples ? '&includeSamples=true' : ''}`); }
+  browseListings(options) { return this.request('POST', '/api/listings/browse', { body: options }); }
   getListing(id) { return this.get(`/api/listings/${encodeURIComponent(id)}`); }
   myListings() { return this.get('/api/listings/mine'); }
   myDrafts() { return this.get('/api/listing-drafts/mine'); }
