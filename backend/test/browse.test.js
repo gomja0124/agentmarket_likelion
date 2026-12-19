@@ -40,6 +40,23 @@ test('condition, battery and included items need affirmative evidence', () => {
   assert.equal(ids('1테라 이상 폰'), '');
 });
 
+test('asking for less wear never selects worn listings', () => {
+  const tablet = { category: 'TABLET', status: 'ACTIVE', storageGb: 256, model: 'Galaxy Tab S8', brand: 'Samsung' };
+  const listings = [
+    { ...tablet, id: 'worn', condition: 'FAIR', priceKrw: 100000 },
+    { ...tablet, id: 'good', condition: 'GOOD', priceKrw: 200000 },
+    { ...tablet, id: 'new', condition: 'LIKE_NEW', priceKrw: 300000 },
+    { ...tablet, id: 'small', storageGb: 128, condition: 'LIKE_NEW', priceKrw: 150000 },
+  ];
+  const result = browseInventory(listings, { query: '256기가 이상의 태블릿 가격은 상관없고 사용감은 없을수록 좋아' });
+  assert.equal(result.total, 2);
+  assert.deepEqual(result.listings.map(row => row.id), ['good', 'new']);
+  assert.deepEqual(result.filters, ['태블릿', '256GB 이상', '거의 새것 / 좋음']);
+  const unspecified = browseInventory(listings, { query: '태블릿 사용감 확인' });
+  assert.equal(unspecified.total, 0);
+  assert.match(unspecified.message, /상태/);
+});
+
 test('boundaries for budgets, unknown products and unsupported conditions', () => {
   assert.equal(ids('47만원 미만'), 'a');
   assert.equal(ids('아이폰 47만 이하'), 'ab');

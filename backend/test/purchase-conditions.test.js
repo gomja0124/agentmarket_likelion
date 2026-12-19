@@ -96,3 +96,22 @@ test('MCP can repeat a model in English without dropping the equivalent Korean c
   assert.equal(query('아이폰 15 프로').modelQuery, '아이폰 15 프로');
   assert.equal(query('iPhone 15 Pro Max').modelQuery, null);
 });
+
+test('low-wear requests keep their meaning with Korean particles and predicates', () => {
+  for (const wording of ['사용감은 없을수록 좋아', '사용감이 없는', '사용감 없는', '사용감 없어야 해',
+    '사용감 없음', '사용감 적은', '사용감은 적을수록 좋아', '사용감이 거의 없는', '사용감이 별로 없는']) {
+    const value = parse({ naturalLanguageRequest: `256기가 이상 태블릿 ${wording}` });
+    assert.equal(value.category, 'TABLET', wording);
+    assert.equal(value.storageGb, 256, wording);
+    assert.deepEqual(value.conditionPreferences, ['LIKE_NEW', 'GOOD'], wording);
+    assert.ok(!value.missingFields.includes('conditionPreferences'), wording);
+  }
+  for (const wording of ['사용감 있음', '사용감이 있는', '사용감 많은', 'fair']) {
+    assert.deepEqual(parse({ naturalLanguageRequest: `태블릿 ${wording}` }).conditionPreferences, ['FAIR'], wording);
+  }
+  for (const wording of ['사용감 확인', '사용감 없는 제품과 사용감 있는 제품']) {
+    const value = parse({ naturalLanguageRequest: `태블릿 ${wording}` });
+    assert.deepEqual(value.conditionPreferences, [], wording);
+    assert.ok(value.missingFields.includes('conditionPreferences'), wording);
+  }
+});

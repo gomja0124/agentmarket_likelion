@@ -89,11 +89,16 @@ export function structurePurchaseConditions(payload, existing = {}) {
   const states = [];
   if (/새것\s*같|새\s*것\s*같|거의\s*새|like_new/i.test(input)) states.push('LIKE_NEW');
   if (/양호|좋음|좋은\s*상태|good/i.test(input)) states.push('GOOD');
-  if (/사용감|fair/i.test(input)) states.push('FAIR');
-  if (/상태(?:가|는)?\s*(?:좋(?:은|고|아)|괜찮은)|깨끗한|좋음\s*이상|사용감\s*(?:적|없는)/.test(input)) {
+  // The noun alone does not mean wear is present. Read its predicate as well,
+  // including particles in requests such as "사용감은 없을수록 좋아".
+  const lowWear = /사용감\s*(?:은|는|이|가|도)?\s*(?:(?:거의|별로)\s*)?(?:없|적)/.test(input);
+  const worn = /사용감\s*(?:은|는|이|가|도)?\s*(?:있|많|심)|fair/i.test(input);
+  if (worn) states.push('FAIR');
+  if (lowWear && worn) ambiguous.add('conditionPreferences');
+  else if (lowWear || /상태(?:가|는)?\s*(?:좋(?:은|고|아)|괜찮은)|깨끗한|좋음\s*이상/.test(input)) {
     extracted.conditionPreferences = ['LIKE_NEW', 'GOOD'];
   } else if (states.length === 1) extracted.conditionPreferences = states;
-  else if (states.length > 1 || /상태|깨끗|미개봉/.test(input)) ambiguous.add('conditionPreferences');
+  else if (states.length > 1 || /상태|깨끗|미개봉|사용감/.test(input)) ambiguous.add('conditionPreferences');
 
   // Negated constraints require an explicit structured answer rather than
   // interpreting a mentioned product or state as a requested one.
