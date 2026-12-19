@@ -45,6 +45,12 @@ try {
   const me = await fetch(new URL('/api/me', base), { headers: { Cookie: cookie } });
   assert.equal(me.status, 200);
   assert.equal((await me.json()).userId, userId);
+  const inbox = new URL('/api/listing-inquiries/mine', base);
+  assert.equal((await fetch(inbox)).status, 401);
+  const mine = await fetch(inbox, { headers: { Cookie: cookie } });
+  assert.equal(mine.status, 200);
+  assert.deepEqual(await mine.json(), []);
+  console.log('Private inquiry inbox: guest blocked, fresh account empty.');
 
   const issued = await fetch(new URL('/api/agent-tokens', base), {
     method: 'POST',
@@ -70,7 +76,8 @@ try {
   assert.equal(identity.structuredContent?.userId, userId);
   const guide = await client.callTool({ name: 'get_market_guide', arguments: {} });
   assert.ok(!guide.isError);
-  const listings = await client.callTool({ name: 'browse_listings', arguments: {} });
+  assert.ok(!tools.some(name => /inquir|message/.test(name)));
+  const listings = await client.callTool({ name: 'browse_listings', arguments: { liveOnly: true } });
   assert.ok(!listings.isError);
   assert.ok(listings.structuredContent.listings.every(item => !item.isExample));
   const catalog = await (await fetch(new URL('/web/examples', base))).json();
@@ -84,6 +91,12 @@ try {
   const webPage = await preview.json();
   const mcpPage = await client.callTool({ name: 'browse_listings', arguments: { query, examplesOnly: true } });
   assert.equal(webPage.total, 3);
+  const automatic = (await client.callTool({ name: 'browse_listings', arguments: { query } })).structuredContent;
+  const live = (await client.callTool({ name: 'browse_listings', arguments: { query, liveOnly: true } })).structuredContent;
+  assert.ok(live.listings.every(row => !row.isExample && !row.isSample));
+  assert.equal(automatic.source, live.total ? 'live' : 'examples');
+  assert.deepEqual(automatic.listings.map(x => x.id), (live.total ? live : webPage).listings.map(x => x.id));
+  console.log('S23 boxed: live', live.total, 'default', automatic.total, automatic.source);
   assert.deepEqual(mcpPage.structuredContent.listings.map(item => item.id), webPage.listings.map(item => item.id));
   const example = await client.callTool({ name: 'get_listing', arguments: { listingId: webPage.listings[0].id } });
   assert.ok(example.structuredContent.isExample && example.structuredContent.modelSpecs.sourceUrls.length);

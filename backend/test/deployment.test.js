@@ -80,12 +80,25 @@ test('single public deployment routes Web, strict API and token-authenticated MC
       assert.ok(tools.tools.some(tool => tool.name === 'create_purchase_request_draft'));
       const home = await client.callTool({ name: 'browse_listings', arguments: { examplesOnly: true } });
       assert.deepEqual(home.structuredContent.listings.map(x => x.id), all.listings.map(x => x.id));
-      const actual = await client.callTool({ name: 'browse_listings', arguments: {} });
+      const actual = await client.callTool({ name: 'browse_listings', arguments: { liveOnly: true } });
       assert.equal(actual.structuredContent.total, 0);
+      const browse = async args => (await client.callTool({ name: 'browse_listings', arguments: args })).structuredContent;
+      const fallback = await browse({ query: 'S23 박스 포함' });
+      assert.equal(fallback.source, 'examples');
+      assert.equal(fallback.fallback, true);
+      assert.equal(fallback.canTransact, false);
+      assert.match(fallback.message, /거래.*불가/);
+      assert.deepEqual(fallback.listings.map(x => x.id), s23.listings.map(x => x.id));
+      assert.equal((await browse({})).total, 144);
+      assert.equal((await browse({ query: '판매 중인 S23' })).total, 0);
+      assert.equal((await browse({ query: '실매물만 아이폰' })).total, 0);
+      assert.equal((await browse({ query: '아이폰', offset: 6 })).listings.length, 6);
+      assert.equal((await browse({ examplesOnly: true, liveOnly: true })).code, 'VALIDATION_ERROR');
       const examples = await client.callTool({ name: 'browse_listings', arguments: { examplesOnly: true, query: 'S23 박스 포함' } });
       assert.deepEqual(examples.structuredContent.listings.map(item => item.id), s23.listings.map(item => item.id));
       const detail = await client.callTool({ name: 'get_listing', arguments: { listingId: s23.listings[0].id } });
       assert.equal(detail.structuredContent.isExample, true);
+      assert.equal(detail.structuredContent.canTransact, false);
       assert.ok(detail.structuredContent.modelSpecs.sourceUrls.length);
       assert.equal(deployment.api.store.listListings().length, 0);
     } finally { await client.close(); }

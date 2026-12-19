@@ -170,6 +170,11 @@ test('a seller price change after Agent browsing is used by the later buyer sear
     const buyer = await connect(token.token);
     const browsed = await buyer.call('browse_listings', { query: 'Galaxy S23' });
     assert.equal(browsed.value.listings.find(item => item.id === published.value.id).priceKrw, 480000);
+    assert.equal(browsed.value.source, 'live');
+    assert.ok(browsed.value.listings.every(row => !row.isExample));
+    const end = await buyer.call('browse_listings', { query: 'Galaxy S23', offset: browsed.value.total });
+    assert.equal(end.value.source, 'live');
+    assert.equal(end.value.listings.length, 0);
 
     const revision = await human('POST', `/api/listings/${published.value.id}/drafts`, { priceKrw: 520000 });
     assert.equal(revision.status, 201);

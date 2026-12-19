@@ -4,7 +4,7 @@ import { ApiError } from './api-client.js';
 import { LISTING_CAPACITIES } from '../server/validation.js';
 
 export const SERVER_NAME = 'agent-market';
-export const SERVER_VERSION = '0.3.0';
+export const SERVER_VERSION = '0.4.0';
 
 const CATEGORY = z.enum(['PHONE', 'TABLET']);
 const CONDITION = z.enum(['LIKE_NEW', 'GOOD', 'FAIR']);
@@ -279,7 +279,7 @@ export function createAgentMarketServer({ api, webUrl = process.env.AGENT_MARKET
   step2 = process.env.AGENT_MARKET_ENABLE_STEP2 === '1' } = {}) {
   if (!api) throw new Error('createAgentMarketServer에는 api가 필요합니다.');
   const recommendation = localLab ? LAB_CONTEXT + ' ' + MARKET_GUIDE.recommendation
-    : MARKET_GUIDE.recommendation + ' 웹 첫 화면의 예시 매물이나 가상 매물을 요청하면 browse_listings에 examplesOnly=true를 지정하고 거래 불가임을 밝힌다. 실매물과 섞지 않는다.';
+    : MARKET_GUIDE.recommendation + ' 일반 비교는 범위를 생략한다. 조건에 맞는 실매물이 없으면 웹 예시를 보여준다. examplesOnly 응답은 반드시 거래 불가 예시라고 밝히고 비교한다. 실제 구매·문의 또는 실매물만 원하면 liveOnly=true, 웹 예시만 원하면 examplesOnly=true를 지정한다.';
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: instructionsText(step2, recommendation) });
   const guard = fn => async args => { try { return ok(await fn(args)); } catch (error) { return fail(error); } };
   const has = scope => scopes == null || scopes.includes(scope);
@@ -317,10 +317,34 @@ export function createAgentMarketServer({ api, webUrl = process.env.AGENT_MARKET
       sort: z.enum(['compare', 'price']).optional().describe('compare는 모델별 최저가 먼저, price는 낮은 가격순. 조건 없는 예시 검색에서 생략하면 둘러보기 순서'),
       offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(24).optional().describe('페이지당 1~24건, 기본 6건'),
       includeSamples: z.boolean().optional().describe('시연용 매물도 포함할 때만 true'),
-      examplesOnly: z.boolean().optional().describe('웹 첫 화면과 같은 가상 매물만 비교할 때 true. 실제 거래 불가'),
+      examplesOnly: z.boolean().optional().describe('웹 첫 화면의 예시만 비교할 때 true. 거래 불가. 일반 검색은 생략'),
+      liveOnly: z.boolean().optional().describe('판매 중인 실매물만 찾거나 거래할 때 true. 예시로 대체하지 않는다.'),
     },
-  }, async options => {
-    const page = await api.browseListings(options);
+  }, async ({ liveOnly, ...options }) => {
+    const query = options.query || '';
+    const live = liveOnly || /실매물|실제\s*(?:판매|거래|매물|구매)|판매\s*중|거래\s*가능|예시\s*(?:제외|말고|빼고)/.test(query);
+    if (live && (options.examplesOnly || options.includeSamples)) {
+      throw new ApiError(422, { code: 'VALIDATION_ERROR', message: '실매물과 예시 중 한 가지 범위를 선택해 주세요.' });
+    }
+    if (live) {
+      options.query = query.replace(/예시\s*(?:제외|말고|빼고)|(?:실매물|실제\s*매물|(?:실제\s*)?판매\s*중(?:인)?|거래\s*가능(?:한)?)(?:만|에서|\s*매물)?/g, ' ').trim();
+    }
+    let page = await api.browseListings(options);
+    // Only a successful, empty read can fall back. Never merge sources, fall
+    // back on auth/network errors, or switch inventory on an exhausted page.
+    const fallback = !localLab && !live && !options.examplesOnly && !options.includeSamples && page.total === 0;
+    if (fallback) {
+      const examples = await api.browseListings({ ...options, examplesOnly: true });
+      if (examples.total > 0) page = examples;
+    }
+    if (page.examplesOnly) {
+      const notice = fallback ? '조건에 맞는 판매 중 매물이 없어 웹 예시를 보여줍니다. 실제 거래·문의 불가.' : '웹 예시 매물입니다. 실제 거래·문의 불가.';
+      page = { source: 'examples', canTransact: false, fallback, ...page,
+        message: [notice, page.message].filter(Boolean).join(' ') };
+    } else if (!localLab && !options.includeSamples) {
+      page.source = 'live';
+      if (!page.total && !page.message) page.message = '조건에 맞는 판매 중 매물이 없습니다.';
+    }
     // Keep long source URLs out of results pages. Detail retains provenance.
     for (const item of page.listings) if (item.modelSpecs) delete item.modelSpecs.sourceUrls;
     if (localLab) page.labContext = LAB_CONTEXT;
@@ -372,6 +396,7 @@ export function createAgentMarketServer({ api, webUrl = process.env.AGENT_MARKET
     inputSchema: { listingId: UUID },
   }, async ({ listingId }) => {
     const { images, ...item } = await api.getListing(listingId);
+    if (item.isExample) return { source: 'examples', canTransact: false, message: '웹 예시 매물 · 실제 거래 및 문의 불가', ...item, imageCount: 0 };
     return { ...item, imageCount: images?.length ?? 0 };
   });
 

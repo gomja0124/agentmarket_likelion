@@ -11,14 +11,16 @@ import { provisionWebUser } from '../web/auth.js';
 const dbPath = fileURLToPath(new URL('../.local/search-lab.sqlite', import.meta.url));
 
 export const buyer = { loginName: 'local-buyer', nickname: '로컬 구매자', password: 'local-test-only' };
+export const inquirySeller = { loginName: 'local-seller', nickname: '로컬 판매자', password: 'local-test-only',
+  userId: exampleOffers.find(({ payload }) => payload.model === 'Galaxy Tab S8' && payload.storageGb === 256 && payload.condition === 'GOOD').sellerId };
 
 // Reuse the verification test's PNG placeholder. UI shows device art instead.
 const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lD8AAAAASUVORK5CYII=';
 
-export async function startLab({ temporary = false } = {}) {
+export async function startLab({ temporary = false, port } = {}) {
   const webSecret = randomBytes(32).toString('hex');
   const dir = temporary ? mkdtempSync(join(tmpdir(), 'market-lab-')) : null;
-  const app = await startDeployment({ host: '127.0.0.1', port: temporary ? 0 : 4317, seed: false, webSecret,
+  const app = await startDeployment({ host: '127.0.0.1', port: port ?? (temporary ? 0 : 4317), seed: false, webSecret,
     localLab: true, dbPath: dir ? join(dir, 'test.sqlite') : dbPath });
   if (dir) {
     const close = app.close;
@@ -58,6 +60,7 @@ export async function startLab({ temporary = false } = {}) {
         });
       }
     }
+    if (!store.getWebCredential(inquirySeller.loginName)) await provisionWebUser(store, inquirySeller);
     return app;
   } catch (error) {
     await app.close();

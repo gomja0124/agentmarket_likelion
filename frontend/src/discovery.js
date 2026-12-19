@@ -16,6 +16,25 @@ export async function readPage(options, includeSamples, offset = 0, examplesOnly
     nextOffset: offset + pageSize < rows.length ? offset + pageSize : null };
 }
 
+export function offerCard(item, { esc, localLab, productArt }) {
+  const color = [...(item.model || item.id)].reduce((sum, s) => sum + s.charCodeAt(0), 0) % 6;
+  const name = (localLab || item.isExample ? item.model : item.title) || item.model;
+  const info = [item.storageGb ? storageLabel(item.storageGb) : '용량 미확인', conditions[item.condition] || '상태 미확인'];
+  const battery = item.description?.match(/배터리\s*(?:(?:성능|효율|건강|최대치)\s*){0,2}(\d{1,3})\s*%/);
+  if (battery) info.push('배터리 ' + battery[1] + '%');
+  return `<button class="offer" data-detail="${esc(item.id)}">
+    <div class="offer-image tone-${color}">${productArt(item)}</div>
+    <span class="offer-copy">
+      <strong>${esc(name)}</strong>
+      <span class="offer-info">${esc(info.join(' · '))}</span>
+      <span class="offer-parts">${esc(item.accessories || '구성품 미확인')}</span>
+      ${item.highlight ? `<span class="offer-hint">${esc(item.highlight)}</span>` : ''}
+      <b>${formatPrice(item.priceKrw)}</b>
+    </span>
+    ${item.isSample && !item.isExample ? '<span class="offer-sample">예시 · 거래 불가</span>' : ''}
+  </button>`;
+}
+
 export function discoveryView({ catalog, browseOptions, guest }, { esc, icon, productArt, catalogSelector, localLab }) {
   const { query, category, sort } = browseOptions;
   const { listings, filters, total, nextOffset, message, priority } = catalog;
@@ -25,24 +44,6 @@ export function discoveryView({ catalog, browseOptions, guest }, { esc, icon, pr
   const label = query ? '검색 결과' : category === 'ALL' ? '전체 매물' : categories[category] + ' 매물';
   const tabs = Object.entries({ ALL: '전체', PHONE: '스마트폰', TABLET: '태블릿' })
     .map(([key, name]) => `<button data-category="${key}" aria-pressed="${category === key}">${name}</button>`).join('');
-  const tile = item => {
-    const color = [...(item.model || item.id)].reduce((sum, s) => sum + s.charCodeAt(0), 0) % 6;
-    const name = (localLab || item.isExample ? item.model : item.title) || item.model;
-    const info = [item.storageGb ? storageLabel(item.storageGb) : '용량 미확인', conditions[item.condition] || '상태 미확인'];
-    const battery = item.description?.match(/배터리\s*(?:(?:성능|효율|건강|최대치)\s*){0,2}(\d{1,3})\s*%/);
-    if (battery) info.push('배터리 ' + battery[1] + '%');
-    return `<button class="offer" data-detail="${esc(item.id)}">
-      <div class="offer-image tone-${color}">${productArt(item)}</div>
-      <span class="offer-copy">
-        <strong>${esc(name)}</strong>
-        <span class="offer-info">${esc(info.join(' · '))}</span>
-        <span class="offer-parts">${esc(item.accessories || '구성품 미확인')}</span>
-        ${item.highlight ? `<span class="offer-hint">${esc(item.highlight)}</span>` : ''}
-        <b>${formatPrice(item.priceKrw)}</b>
-      </span>
-      ${item.isSample && !item.isExample ? '<span class="offer-sample">예시 · 거래 불가</span>' : ''}
-    </button>`;
-  };
   return `<main class="discovery">
     <section class="lookup">
       <div class="container">
@@ -74,12 +75,12 @@ export function discoveryView({ catalog, browseOptions, guest }, { esc, icon, pr
       </div>
       ${query && filters.length ? `<p class="applied">${filters.filter(f => !['스마트폰', '태블릿'].includes(f) || filters.length === 1).map(esc).join(' · ')}</p>` : ''}
       ${message && total ? `<p class="applied" role="status">${esc(message)}</p>` : ''}
-      ${total ? `<div class="offers">${listings.map(tile).join('')}</div>` :
+      ${total ? `<div class="offers">${listings.map(item => offerCard(item, { esc, localLab, productArt })).join('')}</div>` :
         `<div class="no-offer"><h3>${esc(message || (active ? '조건에 맞는 매물이 없어요.' : '지금 판매 중인 매물이 없어요.'))}</h3>
         ${catalog.retryQuery != null ? `<button class="btn btn-outline" data-retry-query="${esc(catalog.retryQuery)}">배터리 조건만 빼고 보기</button>` :
           active ? '<button class="btn btn-outline" data-query="">전체 매물 보기</button>' :
           !guest && !isDemo && !localLab ? '<button class="btn btn-outline" data-examples>예시 매물 둘러보기</button>' : ''}</div>`}
-      ${nextOffset != null ? `<button class="more-offers" data-more-offers>더 보기 <span>${listings.length} / ${total}</span></button>` : ''}
+      ${nextOffset != null ? `<button class="more-offers" data-more-offers aria-label="매물 더 보기"><span>${listings.length} / ${total}</span></button>` : ''}
     </section>
   </main>`;
 }
