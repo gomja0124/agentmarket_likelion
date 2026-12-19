@@ -35,4 +35,7 @@ test('구매 조건은 사람이 확정하기 전 검색할 수 없다', async (
   const results = await api.search(confirmed.id);
   assert.ok(results.length > 0);
   assert.equal(results[0].purchaseRequestId, confirmed.id);
+  await api.deletePurchaseRequest(confirmed.id);
+  assert.ok(!(await api.listMyPurchaseRequests()).some(item => item.id === confirmed.id));
+  await assert.rejects(api.search(confirmed.id));
 });

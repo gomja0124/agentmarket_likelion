@@ -274,10 +274,17 @@ function reviewListing() {
     <button class="btn btn-dark full" id="publish-button" ${listingMissing(d).length || publicMissing.length ? 'disabled' : ''}>확인하고 게시하기 ${icon('arrow', 18)}</button><button class="btn btn-plain full" data-nav="sell">계속 수정하기</button></div></div></main>`;
 }
 
+function deleteButton(kind, id, name) {
+  const label = kind === 'request' ? '구매 조건' : '구해요';
+  const subject = kind === 'demand' ? name?.replace(/\s*구해요\s*$/, '') : name;
+  return `<button type="button" class="btn btn-plain remove-item" data-remove="${kind}" data-remove-id="${esc(id)}"
+    aria-label="${esc([subject, label, '삭제'].filter(Boolean).join(' '))}">${kind === 'request' ? '조건 삭제' : '삭제'}</button>`;
+}
+
 function buy() {
   const d = state.purchaseDraft || {};
   return `<main class="container form-layout"><div class="form-head"><h1>${d.id ? '저장한 구매 조건 수정' : '새 구매 조건 만들기'}</h1><p>${d.id ? '이 화면에서 저장하면 선택한 조건만 변경됩니다. 다른 기기를 찾으려면 새 구매 조건을 만드세요.' : '조건을 저장해 다시 검색할 수 있어요. 저장한 조건은 비공개예요.'}</p>${d.id ? '<button class="btn btn-outline" data-new-purchase>+ 다른 구매 조건 만들기</button>' : ''}</div>
-    ${state.purchaseRequests.length ? `<details class="fold"><summary>저장한 구매 조건 · ${state.purchaseRequests.length}건</summary><div class="draft-list">${state.purchaseRequests.map(request => { const demand = state.publicDemands.find(item => item.purchaseRequestId === request.id); return `<button data-edit-request="${esc(request.id)}"><div><span class="status-pill draft">${request.status === 'CONFIRMED' ? '검색 조건 확정됨' : '조건 보완 필요'}</span><h3>${esc(request.modelQuery || categories[request.category] || '기기 미정')}${request.storageGb ? ` · ${esc(storageLabel(request.storageGb))} 이상` : ''} · ${request.maxBudgetKrw ? formatPrice(request.maxBudgetKrw) : '예산 미정'}</h3><p>${request.source === 'AGENT' ? 'AI가 정리한 조건' : '직접 작성한 조건'} · 구해요 ${demand ? demandStatusLabel[demand.status] : '비공개'}</p></div>${icon('chevron', 20)}</button>`; }).join('')}</div></details>` : ""}
+    ${state.purchaseRequests.length ? `<details class="fold" data-saved-requests><summary>저장한 구매 조건 · ${state.purchaseRequests.length}건</summary><div class="draft-list">${state.purchaseRequests.map(request => { const demand = state.publicDemands.find(item => item.purchaseRequestId === request.id); return `<div class="saved-row"><button data-edit-request="${esc(request.id)}"><div><span class="status-pill draft">${request.status === 'CONFIRMED' ? '검색 조건 확정됨' : '조건 보완 필요'}</span><h3>${esc(request.modelQuery || categories[request.category] || '기기 미정')}${request.storageGb ? ` · ${esc(storageLabel(request.storageGb))} 이상` : ''} · ${request.maxBudgetKrw ? formatPrice(request.maxBudgetKrw) : '예산 미정'}</h3><p>${request.source === 'AGENT' ? 'AI가 정리한 조건' : '직접 작성한 조건'} · 구해요 ${demand ? demandStatusLabel[demand.status] : '비공개'}</p></div>${icon('chevron', 20)}</button>${deleteButton('request', request.id, request.modelQuery || categories[request.category])}</div>`; }).join('')}</div></details>` : ""}
     ${!isDemo ? `<details class="fold" ${state.intentText ? "open" : ""}><summary>문장으로 조건 입력하기</summary><form class="intent-panel" id="intent-form"><label for="intent-text"><strong>찾는 기기를 편하게 말해 주세요</strong><small>스마트폰과 태블릿을 지원해요. 모델 없이 기기 종류와 최대 예산만 입력해도 됩니다.</small></label><div class="intent-entry"><textarea id="intent-text" name="naturalLanguageRequest" rows="2" maxlength="10000" placeholder="원하는 기기와 예산을 입력해 주세요">${esc(state.intentText)}</textarea><button class="btn btn-dark" type="submit">조건 정리하기 ${icon('arrow', 17)}</button></div><div class="intent-examples">${['갤럭시 S23 256GB 이상 48만원 이하 찾아줘', '아이폰15프로 70만원 이하 찾아줘', '태블릿 256GB 이상 36만원 이하 찾아줘'].map(text => `<button type="button" data-example="${esc(text)}">${esc(text.replace(' 찾아줘', ''))}</button>`).join('')}</div><p>예시는 새 조건으로 시작합니다. 직접 입력한 내용은 조건을 정리한 뒤 확인해 주세요.</p></form></details>` : `<div class="result-summary">자연어로 조건을 정리하려면 백엔드 API를 실행해 주세요. 아래 조건은 직접 입력할 수 있습니다.</div>`}
     <div class="purchase-panel"><div class="form-panel"><div class="panel-heading"><div class="step-number">01</div><div><h2>구매 조건 입력</h2><p>기기 종류와 예산만 있어도 시작할 수 있어요.</p></div></div>
     ${isDemo ? `<button class="sample-link" id="load-agent-request">${icon('spark', 18)} AI 조건 초안 예시 불러오기 ${icon('arrow', 16)}</button>` : ''}
@@ -299,7 +306,7 @@ function reviewRequest() {
   const demand = state.publicDemands.find(item => item.purchaseRequestId === d.id);
   return `<main class="container review-page"><button class="back-link" data-nav="buy">← 조건 수정하기</button><div class="review-title"><h1>검색 조건을 확인해 주세요</h1><p>조건을 확정하면 등록된 매물에서 후보를 찾아요.</p></div>
     <div class="review-grid"><div class="review-card request-review"><div class="review-content"><div class="agent-label">${icon('spark', 16)} ${d.source === 'AGENT' ? 'AI 조건 초안' : '직접 작성한 조건'}</div><h2>내가 찾는 기기</h2><div class="detail-table"><div><span>기기 종류</span><strong>${categories[d.category] || '확인 필요'}</strong></div><div><span>최대 예산</span><strong>${d.maxBudgetKrw ? formatPrice(d.maxBudgetKrw) : '확인 필요'}</strong></div><div><span>모델</span><strong>${esc(d.modelQuery || (missing.includes('modelQuery') ? '미확정' : '상관없음'))}</strong></div><div><span>최소 용량</span><strong>${d.storageGb ? esc(storageLabel(d.storageGb)) : '상관없음'}</strong></div><div><span>제품 상태</span><strong>${d.conditionPreferences?.length ? d.conditionPreferences.map(x => conditions[x]).join(', ') : '상관없음'}</strong></div></div></div></div>
-    <div class="approval-panel"><div class="approval-icon">${icon('search', 27)}</div><h2>${d.status === 'CONFIRMED' ? '조건 확정됨' : '검색 조건 승인'}</h2><p>${d.status === 'CONFIRMED' ? '확정된 조건으로 다시 매물을 검색할 수 있습니다.' : '사이트에서 직접 승인하거나, 권한 있는 AI에게 대화에서 명시적으로 검색을 요청할 수 있습니다.'}</p>${demand ? `<p>연결된 구해요: <strong>${demandStatusLabel[demand.status]}</strong>. ${['CLOSED', 'EXPIRED'].includes(demand.status) ? '공개 수요는 종료됐지만 비공개 검색 조건은 유지됩니다.' : '공개 상태는 내 구해요에서 관리합니다.'}</p>` : '<p>연결된 공개 구해요는 없습니다.</p>'}${missingBox(missing)}${questionsBox(d.nextQuestions)}<button class="btn btn-dark full" id="search-button" ${requestMissing(d).length ? 'disabled' : ''}>${d.status === 'CONFIRMED' ? '확정된 조건으로 검색하기' : '등록 매물 검색하기'} ${icon('arrow', 18)}</button><button class="btn btn-plain full" data-nav="buy">조건 수정하기</button><button class="btn btn-plain full" data-new-purchase>다른 구매 조건 만들기</button></div></div>${karrotPanel(d)}</main>`;
+    <div class="approval-panel"><div class="approval-icon">${icon('search', 27)}</div><h2>${d.status === 'CONFIRMED' ? '조건 확정됨' : '검색 조건 승인'}</h2><p>${d.status === 'CONFIRMED' ? '확정된 조건으로 다시 매물을 검색할 수 있습니다.' : '사이트에서 직접 승인하거나, 권한 있는 AI에게 대화에서 명시적으로 검색을 요청할 수 있습니다.'}</p>${demand ? `<p>연결된 구해요: <strong>${demandStatusLabel[demand.status]}</strong>. ${['CLOSED', 'EXPIRED'].includes(demand.status) ? '공개 수요는 종료됐지만 비공개 검색 조건은 유지됩니다.' : '공개 상태는 내 구해요에서 관리합니다.'}</p>` : '<p>연결된 공개 구해요는 없습니다.</p>'}${missingBox(missing)}${questionsBox(d.nextQuestions)}<button class="btn btn-dark full" id="search-button" ${requestMissing(d).length ? 'disabled' : ''}>${d.status === 'CONFIRMED' ? '확정된 조건으로 검색하기' : '등록 매물 검색하기'} ${icon('arrow', 18)}</button><button class="btn btn-plain full" data-nav="buy">조건 수정하기</button><button class="btn btn-plain full" data-new-purchase>다른 구매 조건 만들기</button>${deleteButton('request', d.id, d.modelQuery || categories[d.category])}</div></div>${karrotPanel(d)}</main>`;
 }
 
 function karrotPanel(request) {
@@ -309,6 +316,7 @@ function karrotPanel(request) {
 }
 
 function results() {
+  if (!state.purchaseDraft?.id) return buy();
   const group = (items, key) => {
     const limit = state.resultLimits?.[key] || 6;
     const rows = items.slice(0, limit).map(x => card(x.listing, x)).join('');
@@ -418,10 +426,10 @@ function demandPage() {
     <div class="result-summary">${icon('shield', 20)} <span>연락처와 정확한 주소는 공개 내용에 적지 마세요. 판매자의 연결 요청도 직접 수락해야 합니다.</span></div>
     ${selected ? `<section class="demand-editor"><div class="mine-head"><h2>공개 내용 확인 · ${demandStatusLabel[selected.status]}</h2></div>${closed ? '<p class="no-drafts">종료된 구해요는 수정할 수 없습니다. 연결된 비공개 구매 조건은 계속 검색할 수 있습니다.</p>' : ''}<form id="demand-form"><fieldset class="demand-fields" ${closed ? 'disabled' : ''}>${storageOptions}<div class="form-grid">${field('공개 제목 *', 'title', input('title', '예: iPad Air 구해요', selected.title, 'text', true))}${field('최대 예산 *', 'maxBudgetKrw', input('maxBudgetKrw', '예: 600000', selected.maxBudgetKrw, 'number', true))}</div><div class="form-grid">${field('최소 예산', 'minBudgetKrw', input('minBudgetKrw', '선택', selected.minBudgetKrw, 'number'))}${field('원하는 모델', 'modelQuery', input('modelQuery', '선택', selected.modelQuery))}</div><div class="form-grid">${field('최소 용량', 'storageGb', input('storageGb', '선택', selected.storageGb, 'number'))}${field('공개 종료일', 'expiresAt', input('expiresAt', '', selected.expiresAt?.slice(0, 10), 'date'))}</div>${field('공개 설명', 'description', `<textarea name="description" rows="3" placeholder="공개해도 되는 내용만 적어 주세요">${esc(selected.description)}</textarea>`)}<fieldset class="condition-field"><legend>허용하는 제품 상태</legend><div class="choice-row">${Object.entries(conditions).map(([key, label]) => `<label class="choice"><input type="checkbox" name="conditionPreferences" value="${key}" ${(selected.conditionPreferences || []).includes(key) ? 'checked' : ''} /><span>${label}</span></label>`).join('')}</div></fieldset></fieldset><div class="form-actions" ${closed ? 'hidden' : ''}><button class="btn btn-outline" type="submit" value="save">내용 저장</button>${selected.status === 'DRAFT' ? `<button class="btn btn-dark" type="submit" value="publish">검토하고 공개하기</button>` : ''}</div></form></section>` : ''}
     <div class="mine-head"><h2>새 구해요</h2><button class="btn btn-outline" data-new-purchase>새 구매 조건 만들기</button></div>
-    ${available.length ? `<details class="fold"><summary>확정한 조건에서 선택 · ${available.length}건</summary><div class="draft-list">${available.map(item => `<button data-create-demand="${esc(item.id)}"><div><h3>${categories[item.category]} · ${item.modelQuery ? esc(item.modelQuery) : '모델 무관'}</h3><p>최대 ${formatPrice(item.maxBudgetKrw)} · ${item.storageGb ? storageLabel(item.storageGb) + ' 이상 · ' : ''}비공개 초안 만들기</p></div>${icon('plus', 20)}</button>`).join('')}</div></details>` : `<p class="no-drafts">새로 공개할 확정 구매 조건이 없습니다. 구매 조건에서 조건을 확정해 주세요.</p>`}
+    ${available.length ? `<details class="fold" data-saved-requests><summary>확정한 조건에서 선택 · ${available.length}건</summary><div class="draft-list">${available.map(item => `<div class="saved-row"><button data-create-demand="${esc(item.id)}"><div><h3>${categories[item.category]} · ${item.modelQuery ? esc(item.modelQuery) : '모델 무관'}</h3><p>최대 ${formatPrice(item.maxBudgetKrw)} · ${item.storageGb ? storageLabel(item.storageGb) + ' 이상 · ' : ''}비공개 초안 만들기</p></div>${icon('plus', 20)}</button>${deleteButton('request', item.id, item.modelQuery || categories[item.category])}</div>`).join('')}</div></details>` : `<p class="no-drafts">새로 공개할 확정 구매 조건이 없습니다. 구매 조건에서 조건을 확정해 주세요.</p>`}
     <div class="mine-head draft-head"><h2>내 구해요 <span>${state.publicDemands.length}</span></h2></div>
-    ${state.publicDemands.length ? `<div class="draft-list">${state.publicDemands.map(d => `<div class="demand-row"><div><span class="status-pill ${d.status === 'ACTIVE' ? 'active' : 'draft'}">${demandStatusLabel[d.status]}</span><h3>${esc(d.title)}</h3><p>${categories[d.category]} · ${d.modelQuery ? esc(d.modelQuery) : '모델 무관'} · 최대 ${formatPrice(d.maxBudgetKrw)}</p></div><div class="demand-actions"><button class="btn btn-outline" data-select-demand="${esc(d.id)}">${['CLOSED', 'EXPIRED'].includes(d.status) ? '내용 확인' : '내용 확인·수정'}</button>${d.status === 'ACTIVE' ? `<button class="btn btn-plain" data-demand-action="pause" data-demand-id="${esc(d.id)}">일시정지</button>` : ''}${d.status === 'PAUSED' ? `<button class="btn btn-outline" data-demand-action="resume" data-demand-id="${esc(d.id)}">다시 공개</button>` : ''}${['ACTIVE', 'PAUSED'].includes(d.status) ? `<button class="btn btn-plain" data-demand-action="close" data-demand-id="${esc(d.id)}">종료</button>` : ''}</div></div>`).join('')}</div>` : `<p class="no-drafts">아직 공개 수요 초안이 없습니다.</p>`}
-    <div class="mine-head draft-head"><h2>연결 요청·내역 <span>${connections.length}</span></h2></div>${connections.length ? `<div class="draft-list">${connections.map(item => `<div class="demand-row"><div><span class="status-pill ${item.status === 'ACCEPTED' ? 'active' : 'draft'}">${connectionStatusLabel[item.status]}</span><h3>${esc(state.publicDemands.find(d => d.id === item.publicDemandId)?.title || '공개 수요')}</h3><p>매물: ${esc(item.listingTitle || state.catalog.listings.find(listing => listing.id === item.listingId)?.title || item.listingId.slice(-12))}</p></div>${item.buyerId && item.status === 'PENDING' ? `<div class="demand-actions"><button class="btn btn-dark" data-connection-action="accept" data-connection-id="${esc(item.id)}">수락</button><button class="btn btn-outline" data-connection-action="decline" data-connection-id="${esc(item.id)}">거절</button></div>` : item.status === 'ACCEPTED' ? `<button class="btn btn-outline" data-open-chat="${esc(item.id)}">안전한 대화 열기</button>` : ''}</div>`).join('')}</div>` : `<p class="no-drafts">연결 내역이 없습니다.</p>`}
+    ${state.publicDemands.length ? `<div class="draft-list">${state.publicDemands.map(d => `<div class="demand-row"><div><span class="status-pill ${d.status === 'ACTIVE' ? 'active' : 'draft'}">${demandStatusLabel[d.status]}</span><h3>${esc(d.title)}</h3><p>${categories[d.category]} · ${d.modelQuery ? esc(d.modelQuery) : '모델 무관'} · 최대 ${formatPrice(d.maxBudgetKrw)}</p></div><div class="demand-actions"><button class="btn btn-outline" data-select-demand="${esc(d.id)}">${['CLOSED', 'EXPIRED'].includes(d.status) ? '내용 확인' : '내용 확인·수정'}</button>${d.status === 'ACTIVE' ? `<button class="btn btn-plain" data-demand-action="pause" data-demand-id="${esc(d.id)}">일시정지</button>` : ''}${d.status === 'PAUSED' ? `<button class="btn btn-outline" data-demand-action="resume" data-demand-id="${esc(d.id)}">다시 공개</button>` : ''}${['ACTIVE', 'PAUSED'].includes(d.status) ? `<button class="btn btn-plain" data-demand-action="close" data-demand-id="${esc(d.id)}">종료</button>` : ''}${deleteButton('demand', d.id, d.title)}</div></div>`).join('')}</div>` : `<p class="no-drafts">아직 공개 수요 초안이 없습니다.</p>`}
+    <div class="mine-head draft-head"><h2>연결 요청·내역 <span>${connections.length}</span></h2></div>${connections.length ? `<div class="draft-list">${connections.map(item => `<div class="demand-row"><div><span class="status-pill ${item.status === 'ACCEPTED' ? 'active' : 'draft'}">${connectionStatusLabel[item.status]}</span><h3>${esc(state.publicDemands.find(d => d.id === item.publicDemandId)?.title || (item.publicDemandId ? '공개 수요' : '삭제된 구해요'))}</h3><p>매물: ${esc(item.listingTitle || state.catalog.listings.find(listing => listing.id === item.listingId)?.title || item.listingId.slice(-12))}</p></div>${item.buyerId && item.status === 'PENDING' ? `<div class="demand-actions"><button class="btn btn-dark" data-connection-action="accept" data-connection-id="${esc(item.id)}">수락</button><button class="btn btn-outline" data-connection-action="decline" data-connection-id="${esc(item.id)}">거절</button></div>` : item.status === 'ACCEPTED' ? `<button class="btn btn-outline" data-open-chat="${esc(item.id)}">안전한 대화 열기</button>` : ''}</div>`).join('')}</div>` : `<p class="no-drafts">연결 내역이 없습니다.</p>`}
     <div class="mine-head draft-head"><h2>알림 <span>${state.notifications.filter(item => !item.readAt).length}</span></h2></div>${state.notifications.length ? `<div class="draft-list">${state.notifications.map(item => `<div class="demand-row"><div><h3>${notificationLabel[item.type] || '새 알림'}</h3>${notificationContext(item)}<p>${new Date(item.createdAt).toLocaleString('ko-KR')}</p></div>${item.readAt ? '<span class="status-pill draft">읽음</span>' : `<button class="btn btn-outline" data-read-notification="${esc(item.id)}">확인</button>`}</div>`).join('')}</div>` : `<p class="no-drafts">아직 알림이 없습니다.</p>`}</main>`;
 }
 
@@ -613,7 +621,87 @@ function attachChat(form) {
   });
 }
 
+function confirmLinkedRemoval(demand) {
+  return new Promise(resolve => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'remove-dialog';
+    dialog.setAttribute('aria-labelledby', 'remove-title');
+    dialog.innerHTML = `<form method="dialog">
+      <h2 id="remove-title">구매 조건과 구해요를 함께 삭제할까요?</h2>
+      <p>연결된 구해요 ‘${esc(demand.title)}’도 삭제됩니다. 이미 수락한 대화는 남습니다.</p>
+      <div class="demand-actions"><button class="btn btn-outline" value="cancel" autofocus>취소</button>
+      <button class="btn remove-both" value="delete">함께 삭제</button></div>
+    </form>`;
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      resolve(dialog.returnValue === 'delete');
+    }, { once: true });
+    dialog.showModal();
+  });
+}
+
+function clearRemovedItems({ purchaseRequestId, publicDemandId }) {
+  if (purchaseRequestId) {
+    state.purchaseRequests = state.purchaseRequests.filter(row => row.id !== purchaseRequestId);
+    if (state.purchaseDraft?.id === purchaseRequestId) {
+      state.purchaseDraft = null;
+      state.results = [];
+      state.intentText = '';
+    }
+  }
+  if (!publicDemandId) return;
+  if (state.selectedDemand?.id === publicDemandId) state.selectedDemand = null;
+  if (state.demandFormDraft?.id === publicDemandId) state.demandFormDraft = null;
+  state.publicDemands = state.publicDemands.filter(row => row.id !== publicDemandId);
+  state.notifications = state.notifications.filter(row => row.publicDemandId !== publicDemandId);
+  state.connections = state.connections.flatMap(row => {
+    if (row.publicDemandId !== publicDemandId) return [row];
+    return row.status === 'ACCEPTED' ? [{ ...row, publicDemandId: null }] : [];
+  });
+}
+
+async function removeBuyerItem(button) {
+  const id = button.dataset.removeId;
+  const request = button.dataset.remove === 'request';
+  const linked = request && state.publicDemands.find(row => row.purchaseRequestId === id);
+  if (linked && !await confirmLinkedRemoval(linked)) return;
+  if (!button.isConnected || button.disabled) return;
+  button.disabled = true;
+  const list = root.querySelector('[data-saved-requests][open] .draft-list');
+  const scrollTop = list?.scrollTop;
+  captureForms();
+  try {
+    const removed = request ? await api.deletePurchaseRequest(id, linked?.id) : await api.deletePublicDemand(id);
+    clearRemovedItems(removed);
+    if (!button.isConnected) return;
+    state.error = '';
+    state.notice = !request ? '구해요를 삭제했습니다. 구매 조건은 남아 있어요.'
+      : linked ? '구매 조건과 구해요를 함께 삭제했습니다.' : '구매 조건을 삭제했습니다.';
+    if (state.page === 'review-request') {
+      state.page = 'buy';
+      history.replaceState({ page: 'buy', scrollY: 0 }, '', '#buy');
+    }
+    render();
+  } catch (error) {
+    if (!button.isConnected) return;
+    if ([404, 409].includes(error.status)) {
+      try { await refresh(); } catch (refreshError) { return showError(refreshError); }
+    }
+    showError(error);
+  } finally {
+    button.disabled = false;
+    const fold = root.querySelector('[data-saved-requests]');
+    if (fold && list) {
+      fold.open = true;
+      fold.querySelector('.draft-list').scrollTop = scrollTop;
+    }
+  }
+}
+
 function attach() {
+  root.querySelectorAll('[data-remove]').forEach(button =>
+    button.addEventListener('click', () => removeBuyerItem(button)));
   root.querySelector('[data-dismiss-toast]')?.addEventListener('click', () => dismissToast());
   root.querySelector('[data-logout]')?.addEventListener('click', async () => { try { await api.logout(); location.assign('/login'); } catch (error) { showError(error); } });
   root.querySelector('[data-refresh-results]')?.addEventListener('click', async () => {

@@ -89,6 +89,37 @@ test('Step 2 keeps demand private until buyer approval, then permits only matche
     await call(`/api/public-demands/${demand.id}/close`, buyer, 'POST');
     assert.deepEqual((await call(`/api/listings/${listing.id}/public-demands`, seller)).value, []);
     assert.equal((await call('/api/connection-requests', seller, 'POST', { publicDemandId: demand.id, listingId: listing.id })).status, 404);
+
+    const requestPath = '/api/purchase-requests/' + purchase.id;
+    const demandPath = '/api/public-demands/' + demand.id;
+    for (const path of [requestPath, demandPath]) {
+      assert.equal((await call(path, seller, 'DELETE')).status, 403);
+      assert.equal((await call(path, buyer, 'DELETE', undefined, 'AGENT')).status, 403);
+    }
+    assert.equal((await call(requestPath, buyer, 'DELETE')).status, 409);
+    assert.equal((await call(demandPath, buyer, 'DELETE')).status, 200);
+    assert.equal((await call(demandPath, buyer, 'DELETE')).status, 404);
+    assert.deepEqual((await call('/api/notifications/mine', seller)).value, []);
+    assert.deepEqual((await call('/api/notifications/mine', buyer)).value, []);
+    const chat = '/api/connection-requests/' + connection.id + '/messages';
+    assert.equal((await call(chat, buyer)).value[0].body, message.value.body);
+    assert.equal((await call(chat, buyer, 'POST', { message: '네 좋아요' })).status, 201);
+    assert.equal((await call(requestPath + '/search', buyer, 'POST')).status, 200);
+    const next = (await call(requestPath + '/public-demand', buyer, 'POST', {})).value;
+    assert.notEqual(next.id, demand.id);
+    assert.equal((await call('/api/public-demands/' + next.id + '/publish', buyer, 'POST')).status, 200);
+    const pending = await call('/api/connection-requests', seller, 'POST', { publicDemandId: next.id, listingId: listing.id });
+    assert.equal(pending.status, 201);
+    assert.equal((await call(requestPath + '?linkedDemandId=' + demand.id, buyer, 'DELETE')).status, 409);
+    assert.equal((await call('/api/connection-requests/mine', buyer)).value.length, 2);
+    assert.equal((await call(requestPath + '?linkedDemandId=' + next.id, buyer, 'DELETE')).status, 200);
+    assert.equal((await call('/api/connection-requests/' + pending.value.id + '/accept', buyer, 'POST')).status, 404);
+    assert.equal((await call(chat, seller)).value.length, 2);
+    assert.deepEqual((await call('/api/public-demands/mine', buyer)).value, []);
+    assert.deepEqual((await call('/api/purchase-requests/mine', buyer)).value, []);
+    assert.deepEqual((await call('/api/listings/' + listing.id + '/public-demands', seller)).value, []);
+    assert.equal(server.store.db.prepare('SELECT count(*) AS n FROM search_results').get().n, 0);
+    assert.deepEqual(server.store.db.prepare('PRAGMA foreign_key_check').all(), []);
   } finally {
     await new Promise(resolve => server.close(resolve));
     server.store.close();

@@ -35,6 +35,15 @@ test('frontend HTTP adapter publishes a listing and searches confirmed purchase 
     const natural = await api.savePurchaseRequest({ naturalLanguageRequest: '60만 원 이하 아이패드 128GB 이상 구해요' });
     assert.equal(natural.category, 'TABLET');
     assert.equal(natural.maxBudgetKrw, 600000);
+    await api.deletePurchaseRequest(natural.id);
+    const demand = await api.createPublicDemandDraft(confirmed.id);
+    await assert.rejects(api.deletePurchaseRequest(confirmed.id), error => error.status === 409);
+    await api.deletePublicDemand(demand.id);
+    assert.equal((await api.search(confirmed.id)).length, 1);
+    const replacement = await api.createPublicDemandDraft(confirmed.id);
+    await api.deletePurchaseRequest(confirmed.id, replacement.id);
+    assert.deepEqual(await api.listMyPurchaseRequests(), []);
+    assert.deepEqual(await api.listMyPublicDemands(), []);
     assert.equal(natural.storageGb, 128);
   } finally {
     if (previousWindow === undefined) delete globalThis.window;

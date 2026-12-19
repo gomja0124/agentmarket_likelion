@@ -95,6 +95,24 @@ function demandFromRow(row) {
   };
 }
 
+function migrateAcceptedChats(db) {
+  const needsMigration = () => db.prepare('PRAGMA table_info(connection_requests)').all()
+    .some(column => column.name === 'public_demand_id' && column.notnull === 1);
+  if (!needsMigration()) return;
+  // Rebuild the parent table without cascading into messages and notifications.
+  // SQLite requires the PRAGMA outside the transaction, on this connection only.
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    transaction(db, () => {
+      if (!needsMigration()) return;
+      db.exec(readFileSync(new URL('./migrations/008_detach_accepted_chats.sql', import.meta.url), 'utf8'));
+      if (db.prepare('PRAGMA foreign_key_check').get()) throw new Error('대화 연결 데이터 검증에 실패했습니다.');
+    });
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+
 function connectionFromRow(row) {
   if (!row) return undefined;
   return {
@@ -125,6 +143,7 @@ export class Store {
     this.db.exec('PRAGMA foreign_keys = ON;');
     if (absolutePath !== ':memory:') this.db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     for (const migrationPath of migrationPaths) this.db.exec(readFileSync(migrationPath, 'utf8'));
+    migrateAcceptedChats(this.db);
     if (!this.db.prepare('PRAGMA table_info(purchase_requests)').all().some(column => column.name === 'skipped_question_fields_json')) {
       this.db.exec("ALTER TABLE purchase_requests ADD COLUMN skipped_question_fields_json TEXT NOT NULL DEFAULT '[]'");
     }
@@ -281,6 +300,27 @@ export class Store {
       .all(buyerId).map(requestFromRow);
   }
   getPurchaseRequest(id) { return requestFromRow(this.db.prepare('SELECT * FROM purchase_requests WHERE id = ?').get(id)); }
+
+  // Retain retry keys, but never replay the deleted draft or its past matches.
+  forgetDeletedResponses(buyerId, id) {
+    this.db.prepare(`UPDATE idempotency_keys SET response_json='{"deleted":true}'
+      WHERE user_id=? AND (json_extract(response_json, '$.id')=?
+        OR operation GLOB ?)`).run(buyerId, id, 'POST /api/purchase-requests/' + id + '/search*');
+  }
+
+  deletePurchaseRequest(request) {
+    this.db.prepare('DELETE FROM search_results WHERE purchase_request_id=?').run(request.id);
+    this.forgetDeletedResponses(request.buyerId, request.id);
+    this.db.prepare('DELETE FROM purchase_requests WHERE id=? AND buyer_id=?').run(request.id, request.buyerId);
+  }
+
+  deletePublicDemand(demand) {
+    this.db.prepare('DELETE FROM notifications WHERE public_demand_id=?').run(demand.id);
+    this.db.prepare("DELETE FROM connection_requests WHERE public_demand_id=? AND status != 'ACCEPTED'").run(demand.id);
+    this.forgetDeletedResponses(demand.buyerId, demand.id);
+    // ON DELETE SET NULL preserves accepted connections and their messages.
+    this.db.prepare('DELETE FROM public_demands WHERE id=? AND buyer_id=?').run(demand.id, demand.buyerId);
+  }
 
   saveDraft(draft) {
     const values = [draft.id, draft.sellerId, draft.source, draft.title, draft.description, draft.category,

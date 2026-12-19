@@ -174,6 +174,18 @@ export const api = {
     if (index < 0) state.requests.unshift(saved); else state.requests[index] = saved;
     write(state); return saved;
   },
+  async deletePurchaseRequest(requestId, linkedDemandId) {
+    if (!isDemo) {
+      const query = linkedDemandId ? '?linkedDemandId=' + encodeURIComponent(linkedDemandId) : '';
+      return request('/api/purchase-requests/' + encodeURIComponent(requestId) + query, { method: 'DELETE' });
+    }
+    const state = read();
+    const index = state.requests.findIndex(item => item.id === requestId && item.buyerId === activeDemoUser());
+    if (index < 0) throw new Error('내 구매 조건만 삭제할 수 있습니다.');
+    state.requests.splice(index, 1);
+    write(state);
+    return { deleted: true, purchaseRequestId: requestId, publicDemandId: null };
+  },
   async confirmPurchaseRequest(requestId) {
     if (!isDemo) return request(`/api/purchase-requests/${requestId}/confirm`, { method: 'POST' });
     const state = read();
@@ -200,6 +212,9 @@ export const api = {
   async createPublicDemandDraft(purchaseRequestId) {
     if (isDemo) throw new Error('공개 수요 기능은 백엔드를 실행한 뒤 이용할 수 있습니다.');
     return request(`/api/purchase-requests/${encodeURIComponent(purchaseRequestId)}/public-demand`, { method: 'POST' });
+  },
+  async deletePublicDemand(demandId) {
+    return request('/api/public-demands/' + encodeURIComponent(demandId), { method: 'DELETE' });
   },
   async updatePublicDemand(demandId, changes) {
     if (isDemo) throw new Error('공개 수요 기능은 백엔드를 실행한 뒤 이용할 수 있습니다.');

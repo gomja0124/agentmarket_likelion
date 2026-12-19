@@ -169,6 +169,29 @@ try {
   '시연용 Galaxy S23 매칭 결과가 없습니다.');
   console.log('Remote buyer MCP draft, chat confirmation and sample matching OK.');
 
+  // All operations below are confined to this temporary account. No publication.
+  const webAction = async (path, method, expected) => {
+    const r = await fetch(new URL('/api/' + path, base), {
+      method, headers: { Cookie: cookie, Origin: base.origin, 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: method === 'POST' ? '{}' : undefined,
+    });
+    assert.equal(r.status, expected, method + ' ' + path.split('/')[0]);
+    return r.json();
+  };
+  const privatePath = 'purchase-requests/' + draft.requestId;
+  const firstDemand = await webAction(privatePath + '/public-demand', 'POST', 201);
+  assert.equal(firstDemand.status, 'DRAFT');
+  await webAction('public-demands/' + firstDemand.id, 'DELETE', 200);
+  assert.equal((await webAction(privatePath, 'GET', 200)).status, 'CONFIRMED');
+  const linked = await webAction(privatePath + '/public-demand', 'POST', 201);
+  assert.notEqual(linked.id, firstDemand.id);
+  await webAction(privatePath, 'DELETE', 409);
+  await webAction(privatePath + '?linkedDemandId=' + linked.id, 'DELETE', 200);
+  assert.deepEqual(await webAction('public-demands/mine', 'GET', 200), []);
+  assert.deepEqual(await webAction('purchase-requests/mine', 'GET', 200), []);
+  assert.deepEqual((await callBuyer('list_my_purchase_requests', {})).purchaseRequests, []);
+  console.log('Web deletion OK: draft removed, condition reusable, linked delete guarded, MCP list empty.');
+
   const revoked = await fetch(new URL(`/api/agent-tokens/${agentTokenId}`, base), {
     method: 'DELETE', headers: { Cookie: cookie, Origin: base.origin, 'X-CSRF-Token': csrf },
   });
@@ -188,6 +211,7 @@ try {
     store.db.exec('BEGIN');
     try {
       store.db.prepare('DELETE FROM search_results WHERE purchase_request_id IN (SELECT id FROM purchase_requests WHERE buyer_id = ?)').run(testUserId);
+      store.db.prepare("DELETE FROM public_demands WHERE buyer_id = ? AND status = 'DRAFT'").run(testUserId);
       store.db.prepare('DELETE FROM purchase_requests WHERE buyer_id = ?').run(testUserId);
       store.db.prepare('DELETE FROM agent_action_logs WHERE user_id = ?').run(testUserId);
       store.db.prepare('DELETE FROM idempotency_keys WHERE user_id = ?').run(testUserId);

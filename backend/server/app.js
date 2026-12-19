@@ -83,6 +83,7 @@ function runCommand(store, context, request, body, { actionType, targetType, tar
   const operationKey = `${request.method} ${operation}`;
   if (requestId) {
     const previous = store.getIdempotentResponse(context.userId, requestId, operationKey);
+    if (previous?.deleted) throw invalidState('이미 삭제한 항목입니다. 새 요청으로 시작해 주세요.');
     if (previous) return previous;
   }
 
@@ -232,6 +233,29 @@ export function createApiServer({
         input.hasBatteryDetails = url.searchParams.get('hasBatteryDetails') === 'true';
         const includeSamples = url.searchParams.get('includeSamples') === 'true';
         send(response, 200, listingAdvice(store.listListings({ includeSamples }), input)); return;
+      }
+      if (method === 'DELETE' && segments.length === 3 && segments[0] === 'api' &&
+          ['purchase-requests', 'public-demands'].includes(segments[1])) {
+        humanOnly(context, '구매 조건이나 구해요를 삭제');
+        const deletingRequest = segments[1] === 'purchase-requests';
+        const removed = store.transaction(() => {
+          const id = segments[2];
+          const item = deletingRequest ? store.getPurchaseRequest(id) : store.getPublicDemand(id);
+          if (!item) throw notFound(deletingRequest ? '구매 조건을 찾을 수 없습니다.' : '구해요를 찾을 수 없습니다.');
+          requireOwner(item.buyerId, context);
+          const demand = deletingRequest ? store.getPublicDemandByRequest(id) : item;
+          // Confirm the exact linked row, including when another tab replaced it.
+          if (deletingRequest && (demand?.id ?? null) !== url.searchParams.get('linkedDemandId')) {
+            throw invalidState('연결된 구해요를 확인한 뒤 다시 삭제해 주세요.');
+          }
+          if (demand) {
+            requireOwner(demand.buyerId, context);
+            store.deletePublicDemand(demand);
+          }
+          if (deletingRequest) store.deletePurchaseRequest(item);
+          return { deleted: true, purchaseRequestId: deletingRequest ? id : null, publicDemandId: demand?.id ?? null };
+        });
+        send(response, 200, removed); return;
       }
       if (method === 'GET' && segments.join('/') === 'api/purchase-requests/mine') {
         send(response, 200, store.listRequestsByBuyer(context.userId).map(purchaseRequestResponse)); return;
