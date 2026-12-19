@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { Store } from './database.js';
 import { ApiError, forbidden, invalidState, notFound, validationError } from './errors.js';
 import { browseInventory } from './browse.js';
-import { examplePage, getExample } from './example-catalog.js';
+import { comparisonPage, exampleCandidates, examplePage, getExample } from './example-catalog.js';
 import { matchListings } from './matching.js';
 import { listingAdvice } from './listing-advice.js';
 import { handleListingInquiries } from './listing-inquiries.js';
@@ -202,8 +202,11 @@ export function createApiServer({
         if (!body || typeof body !== 'object' || Array.isArray(body)) throw validationError('검색 조건을 확인해 주세요.');
         if (body.examplesOnly === true) { send(response, 200, examplePage(body)); return; }
         const includeSamples = auth.mode === 'demo' || body.includeSamples === true;
-        const page = browseInventory(store.listListings({ includeSamples, withImages: false }), body);
+        const inventory = store.listListings({ includeSamples, withImages: false });
+        const comparison = auth.mode === 'strict' && context.actorType === 'AGENT' && body.includeExamples === true;
+        const page = comparison ? comparisonPage(inventory, body) : browseInventory(inventory, body);
         for (const item of page.listings) {
+          if (item.isExample) continue;
           if (context.actorType === 'HUMAN') item.images = store.getListing(item.id).images.slice(0, 1);
           else delete item.images;
         }
@@ -439,6 +442,10 @@ export function createApiServer({
           store.insertSearchResults(values);
           return values;
         });
+        if (auth.mode === 'strict' && context.actorType === 'AGENT' && url.searchParams.get('includeExamples') === 'true') {
+          // Only enrich the response to an authorized, confirmed search.
+          send(response, 200, [...results, ...exampleCandidates(purchaseRequest)]); return;
+        }
         send(response, 200, results); return;
       }
 

@@ -1,6 +1,7 @@
 // Pure fixtures shared with the local lab. No accounts or production database writes.
 import { modelDetails } from './model-specs.js';
 import { browseInventory } from './browse.js';
+import { matchListings } from './matching.js';
 import { describeExample } from './example-notes.js';
 // Base offers per model. Prices are synthetic, in ten thousand KRW.
 const catalog = [
@@ -150,4 +151,19 @@ export function examplePage(options = {}) {
 
 export function getExample(id) {
   return listings.find(item => item.id === id);
+}
+
+// Rank once across both sources before slicing. The unfiltered, examples-only
+// home page has its own rotation, which is also used when no seller matches.
+export function comparisonPage(inventory, options) {
+  const live = browseInventory(inventory, options);
+  if (!live.total) return examplePage(options);
+  const combined = browseInventory([...inventory, ...listings], options);
+  return { ...combined, liveTotal: live.total, exampleTotal: combined.total - live.total };
+}
+
+// Examples have no seller or listing row. They must never be written to the
+// persisted result set, used in a public demand, or offered for contact.
+export function exampleCandidates(confirmed) {
+  return matchListings(listings, confirmed).filter(row => row.matchStatus !== 'EXCLUDED');
 }

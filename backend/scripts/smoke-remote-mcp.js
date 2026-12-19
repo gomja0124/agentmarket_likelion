@@ -94,8 +94,12 @@ try {
   const automatic = (await client.callTool({ name: 'browse_listings', arguments: { query } })).structuredContent;
   const live = (await client.callTool({ name: 'browse_listings', arguments: { query, liveOnly: true } })).structuredContent;
   assert.ok(live.listings.every(row => !row.isExample && !row.isSample));
-  assert.equal(automatic.source, live.total ? 'live' : 'examples');
-  assert.deepEqual(automatic.listings.map(x => x.id), (live.total ? live : webPage).listings.map(x => x.id));
+  assert.equal(automatic.source, live.total ? 'mixed' : 'examples');
+  assert.equal(automatic.total, live.total + webPage.total);
+  if (!live.total) assert.deepEqual(automatic.listings.map(x => x.id), webPage.listings.map(x => x.id));
+  const simple = (await client.callTool({ name: 'browse_listings', arguments: { query: '매물 추천해줘' } })).structuredContent;
+  assert.equal(simple.exampleTotal, 144);
+  console.log('General comparison: web catalog', simple.exampleTotal, 'seller listings', simple.liveTotal);
   console.log('S23 boxed: live', live.total, 'default', automatic.total, automatic.source);
   assert.deepEqual(mcpPage.structuredContent.listings.map(item => item.id), webPage.listings.map(item => item.id));
   const example = await client.callTool({ name: 'get_listing', arguments: { listingId: webPage.listings[0].id } });
@@ -145,7 +149,7 @@ try {
     assert.ok(!result.isError, `${name} 도구가 실패했습니다: ${result.content?.[0]?.text || ''}`);
     return result.structuredContent;
   };
-  const prompt = '시연용 매물도 포함해서 핸드폰 Galaxy S23 256GB 상태 좋음 480000원 이하 찾아줘';
+  const prompt = '핸드폰 Galaxy S23 256GB 상태 좋음 480000원 이하 찾아줘';
   const draft = await callBuyer('create_purchase_request_draft', { naturalLanguageRequest: prompt });
   assert.equal(draft.structuredConditions.maxBudgetKrw, 480000);
   assert.deepEqual(draft.structuredConditions.conditionPreferences, ['GOOD']);
@@ -154,7 +158,11 @@ try {
     userSearchRequest: prompt,
   });
   assert.equal(confirmed.status, 'CONFIRMED');
-  const matched = await callBuyer('search_listings', { purchaseRequestId: draft.requestId, includeSamples: true });
+  const matched = await callBuyer('search_listings', { purchaseRequestId: draft.requestId, candidatesOnly: true });
+  assert.ok(matched.exampleTotal > 0);
+  const trade = await callBuyer('search_listings', { purchaseRequestId: draft.requestId, liveOnly: true, candidatesOnly: true });
+  assert.ok(trade.results.every(row => !row.listing.isExample && !row.listing.isSample));
+  console.log('Saved search default inventory: candidates', matched.total, 'live only', trade.total);
   assert.ok(matched.results.some(result => result.matchStatus === 'MATCH' &&
     result.listing.model === 'Galaxy S23' && result.listing.storageGb === 256 &&
     result.listing.priceKrw <= 480000 && result.listing.condition === 'GOOD'),

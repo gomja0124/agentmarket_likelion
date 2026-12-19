@@ -168,11 +168,22 @@ test('a seller price change after Agent browsing is used by the later buyer sear
     assert.equal(published.status, 201);
     const token = await issue('price-race-buyer', ['read', 'purchase:write', 'purchase:confirm', 'search']);
     const buyer = await connect(token.token);
-    const browsed = await buyer.call('browse_listings', { query: 'Galaxy S23' });
+    const combined = (await buyer.call('browse_listings', { query: 'Galaxy S23', limit: 2 })).value;
+    assert.equal(combined.source, 'mixed');
+    assert.equal(combined.total, 7);
+    assert.equal(combined.exampleTotal, 6);
+    assert.equal(combined.liveTotal, 1);
+    const rest = (await buyer.call('browse_listings', { query: 'Galaxy S23', offset: combined.nextOffset })).value;
+    const all = [...combined.listings, ...rest.listings];
+    assert.equal(new Set(all.map(row => row.id)).size, 7);
+    assert.ok(all.some(row => row.id === published.value.id));
+    assert.equal(all.filter(row => row.isExample && row.canTransact === false).length, 6);
+    assert.equal((await buyer.call('browse_listings', { query: '지금 판매 중인 매물만' })).value.total, 1);
+    const browsed = await buyer.call('browse_listings', { query: 'Galaxy S23', liveOnly: true });
     assert.equal(browsed.value.listings.find(item => item.id === published.value.id).priceKrw, 480000);
     assert.equal(browsed.value.source, 'live');
     assert.ok(browsed.value.listings.every(row => !row.isExample));
-    const end = await buyer.call('browse_listings', { query: 'Galaxy S23', offset: browsed.value.total });
+    const end = await buyer.call('browse_listings', { query: 'Galaxy S23', offset: browsed.value.total, liveOnly: true });
     assert.equal(end.value.source, 'live');
     assert.equal(end.value.listings.length, 0);
 
@@ -277,9 +288,19 @@ test('full buyer flow over remote transport with human confirmation in between',
     assert.equal((await human('POST', `/api/purchase-requests/${id}/confirm`)).status, 200);
     const search = await b.call('search_listings', { purchaseRequestId: id });
     assert.equal(search.isError, false);
-    assert.equal(search.value.summary.total, 0, '운영 검색은 시연용 매물을 기본 제외한다');
+    assert.ok(search.value.summary.MATCH > 6);
+    assert.equal(search.value.results.length, 6);
+    assert.ok(search.value.results.every(r => r.listing.isExample && !r.listing.canTransact && r.listing.category === 'TABLET' &&
+      r.listing.priceKrw <= 700000 && r.listing.condition !== 'FAIR'));
+    const next = await b.call('search_listings', { purchaseRequestId: id, offset: search.value.nextOffset });
+    assert.ok(next.value.results.length && next.value.results.every(r => !search.value.results.some(row => row.listingId === r.listingId)));
+    const first = search.value.results[0];
+    assert.equal((await b.call('get_listing', { listingId: first.listingId })).value.priceKrw, first.listing.priceKrw);
+    const live = await b.call('search_listings', { purchaseRequestId: id, liveOnly: true });
+    assert.equal(live.value.summary.total, 0, '거래용 검색에는 예시가 없다');
+    assert.equal((await human('POST', '/api/purchase-requests/' + id + '/search', {})).value.length, 0);
     const demoSearch = await b.call('search_listings', { purchaseRequestId: id, includeSamples: true });
-    assert.equal(demoSearch.value.summary.total, 12);
+    assert.equal(demoSearch.value.summary.total - demoSearch.value.exampleTotal, 12);
     assert.ok(demoSearch.value.results.every(r => r.matchStatus !== 'MATCH' || r.listing.category === 'TABLET'));
     await b.client.close();
   });

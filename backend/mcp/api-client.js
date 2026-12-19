@@ -88,7 +88,12 @@ export class AgentMarketApi {
   createPurchaseRequest(fields, requestId) { return this.post('/api/purchase-requests', fields, requestId); }
   updatePurchaseRequest(id, fields, requestId) { return this.patch(`/api/purchase-requests/${encodeURIComponent(id)}`, fields, requestId); }
   confirmPurchaseRequest(id, approval, requestId) { return this.post(`/api/purchase-requests/${encodeURIComponent(id)}/confirm`, approval, requestId); }
-  search(purchaseRequestId, requestId, includeSamples = false) { return this.post(`/api/purchase-requests/${encodeURIComponent(purchaseRequestId)}/search${includeSamples ? '?includeSamples=true' : ''}`, {}, requestId); }
+  search(purchaseRequestId, requestId, includeSamples = false, includeExamples = false) {
+    const query = new URLSearchParams();
+    if (includeSamples) query.set('includeSamples', 'true');
+    if (includeExamples) query.set('includeExamples', 'true');
+    return this.post(`/api/purchase-requests/${encodeURIComponent(purchaseRequestId)}/search${query.size ? '?' + query : ''}`, {}, requestId);
+  }
   myPublicDemands() { return this.get('/api/public-demands/mine'); }
   createPublicDemandDraft(purchaseRequestId, requestId) {
     return this.post(`/api/purchase-requests/${encodeURIComponent(purchaseRequestId)}/public-demand`, {}, requestId);
