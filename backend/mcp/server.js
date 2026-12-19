@@ -279,7 +279,7 @@ export function createAgentMarketServer({ api, webUrl = process.env.AGENT_MARKET
   step2 = process.env.AGENT_MARKET_ENABLE_STEP2 === '1' } = {}) {
   if (!api) throw new Error('createAgentMarketServer에는 api가 필요합니다.');
   const recommendation = localLab ? LAB_CONTEXT + ' ' + MARKET_GUIDE.recommendation
-    : MARKET_GUIDE.recommendation + ' 일반 비교는 범위를 생략한다. 조건에 맞는 실매물이 없으면 웹 예시를 보여준다. examplesOnly 응답은 반드시 거래 불가 예시라고 밝히고 비교한다. 실제 구매·문의 또는 실매물만 원하면 liveOnly=true, 웹 예시만 원하면 examplesOnly=true를 지정한다.';
+    : MARKET_GUIDE.recommendation + ' 일반 검색은 범위를 생략한다. 실매물이 없으면 웹 예시를 보여주고 거래·문의 불가임을 밝힌다. 실제 구매·문의는 liveOnly=true, 예시만 원하면 examplesOnly=true.';
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: instructionsText(step2, recommendation) });
   const guard = fn => async args => { try { return ok(await fn(args)); } catch (error) { return fail(error); } };
   const has = scope => scopes == null || scopes.includes(scope);
