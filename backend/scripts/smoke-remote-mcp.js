@@ -72,6 +72,17 @@ try {
   assert.ok(!guide.isError);
   const listings = await client.callTool({ name: 'browse_listings', arguments: {} });
   assert.ok(!listings.isError);
+  assert.ok(listings.structuredContent.listings.every(item => !item.isExample));
+  const query = 'S23 박스 포함';
+  const preview = await fetch(new URL('/web/examples?' + new URLSearchParams({ query }), base));
+  assert.equal(preview.status, 200);
+  const webPage = await preview.json();
+  const mcpPage = await client.callTool({ name: 'browse_listings', arguments: { query, examplesOnly: true } });
+  assert.equal(webPage.total, 3);
+  assert.deepEqual(mcpPage.structuredContent.listings.map(item => item.id), webPage.listings.map(item => item.id));
+  const example = await client.callTool({ name: 'get_listing', arguments: { listingId: webPage.listings[0].id } });
+  assert.ok(example.structuredContent.isExample && example.structuredContent.modelSpecs.sourceUrls.length);
+  console.log('Web and MCP example search and detail OK.');
   if (process.env.AGENT_MARKET_EXPECT_STEP2 === '1') {
     assert.ok(tools.includes('list_my_public_demands'));
     assert.ok(tools.includes('browse_matching_public_demands'));

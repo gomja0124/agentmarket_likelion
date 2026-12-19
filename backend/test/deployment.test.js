@@ -22,6 +22,36 @@ test('single public deployment routes Web, strict API and token-authenticated MC
     assert.equal((await fetch(`${origin}/api/me`)).status, 401);
     assert.equal((await fetch(`${origin}/mcp`, { method: 'POST' })).status, 401);
 
+    const preview = async params => {
+      const response = await fetch(origin + '/web/examples?' + new URLSearchParams(params));
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const all = await preview({ includeSamples: true, examplesOnly: false });
+    assert.equal(all.total, 144);
+    assert.equal(all.modelCount, 24);
+    assert.equal(all.nextOffset, 6);
+    assert.equal(all.listings.length, 6);
+    const ids = new Set();
+    for (let offset = 0; offset < 144; offset += 6) {
+      const page = await preview({ offset });
+      assert.ok(page.examplesOnly);
+      for (const item of page.listings) {
+        assert.ok(item.isExample && item.isSample && item.modelSpecs?.sourceUrls.length);
+        assert.ok(!item.sellerId && !item.draftId && !item.images && !item.sellerAttestedAt);
+        ids.add(item.id);
+      }
+    }
+    assert.equal(ids.size, 144);
+    assert.equal((await preview({ query: '상태 좋은 아이폰' })).total, 37);
+    assert.equal((await preview({ query: '256기가 이상 태블릿' })).total, 30);
+    const s23 = await preview({ query: 'S23 박스 포함' });
+    assert.equal(s23.total, 3);
+    assert.equal((await fetch(origin + '/web/examples?offset=-1')).status, 422);
+    assert.equal((await fetch(origin + '/web/examples?category=PRIVATE')).status, 422);
+    assert.equal((await fetch(origin + '/api/listings/browse', { method: 'POST' })).status, 401);
+    assert.equal(deployment.api.store.listListings().length, 0);
+
     const login = await fetch(`${origin}/web/login`, { method: 'POST',
       headers: { Origin: origin, 'Content-Type': 'application/json' },
       body: JSON.stringify({ loginName: 'buyer-deploy', password: 'deployment-password-strong' }),
@@ -42,6 +72,14 @@ test('single public deployment routes Web, strict API and token-authenticated MC
         { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
       const tools = await client.listTools();
       assert.ok(tools.tools.some(tool => tool.name === 'create_purchase_request_draft'));
+      const actual = await client.callTool({ name: 'browse_listings', arguments: {} });
+      assert.equal(actual.structuredContent.total, 0);
+      const examples = await client.callTool({ name: 'browse_listings', arguments: { examplesOnly: true, query: 'S23 박스 포함' } });
+      assert.deepEqual(examples.structuredContent.listings.map(item => item.id), s23.listings.map(item => item.id));
+      const detail = await client.callTool({ name: 'get_listing', arguments: { listingId: s23.listings[0].id } });
+      assert.equal(detail.structuredContent.isExample, true);
+      assert.ok(detail.structuredContent.modelSpecs.sourceUrls.length);
+      assert.equal(deployment.api.store.listListings().length, 0);
     } finally { await client.close(); }
   } finally { await deployment.close(); rmSync(dir, { recursive: true, force: true }); }
 });

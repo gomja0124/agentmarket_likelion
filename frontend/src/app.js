@@ -12,6 +12,7 @@ const state = { page: 'home', myListings: [], drafts: [], purchaseRequests: [], 
   selectedDemand: null, sellerMatches: [], matchingListing: null, chatConnection: null, chatMessages: [],
   tokens: [], issuedToken: null, demoAuth: false, webSession: null,
   browseOptions: initialBrowse, catalog: { listings: [], total: 0, filters: [] }, showSamples: false, notice: '', error: '', intentText: '',
+  guest: false, examplesOnly: false,
   role: 'buyer', accountDrafts: {}, demandFormDraft: null };
 let toastTimer;
 let activeToastKey = '';
@@ -64,6 +65,13 @@ function navigation() {
 }
 
 function header() {
+  if (state.guest) return `<header class="site-header market-top"><div class="container header-inner">
+    <button class="brand" data-nav="home" aria-label="Agent Market 홈"><span class="brand-mark">a<span>.</span></span><span>agent market</span></button>
+    <nav class="guest-links" aria-label="주요 메뉴">
+      <a href="/about">서비스 소개</a><a href="/sell">판매하기</a>
+      <a href="/login">로그인</a><a href="/register">회원가입</a>
+    </nav>
+  </div></header>`;
   const buyer = currentRole() === 'buyer';
   return `<header class="site-header market-top"><div class="container header-inner">
     <button class="brand" data-nav="home" aria-label="Agent Market 홈"><span class="brand-mark">a<span>.</span></span><span>agent market</span></button>
@@ -79,6 +87,7 @@ function header() {
 }
 
 function footer() {
+  if (state.guest) return `<footer class="guest-footer"><a href="/about">서비스 소개</a><a href="/sell">판매하기</a></footer>`;
   return `<nav class="mobile-nav" aria-label="모바일 주요 메뉴">${navigation()}</nav>`;
 }
 
@@ -97,7 +106,16 @@ function home() {
 }
 
 function browse() {
-  return discoveryView(state, { esc, icon, productArt, sampleToggle, localLab });
+  return discoveryView(state, { esc, icon, productArt, localLab, sampleToggle: catalogSelector });
+}
+
+function catalogSelector() {
+  if (state.guest || state.demoAuth || localLab || isDemo) return '';
+  return `<select aria-label="매물 종류" id="catalog-source">
+    <option value="live" ${!state.examplesOnly && !state.showSamples ? 'selected' : ''}>실매물</option>
+    <option value="examples" ${state.examplesOnly ? 'selected' : ''}>가상 매물</option>
+    <option value="samples" ${state.showSamples ? 'selected' : ''}>실매물 + 시연용</option>
+  </select>`;
 }
 
 let lookupVersion = 0;
@@ -110,7 +128,7 @@ async function lookup(options, append = false) {
   const pending = root.querySelector(append ? '[data-more-offers]' : '#quick-search button');
   if (pending) pending.disabled = true;
   try {
-    const result = await readPage(options, state.showSamples, offset);
+    const result = await readPage(options, state.showSamples, offset, state.examplesOnly);
     if (version !== lookupVersion || state.page !== page) return;
     if (append) {
       const seen = new Set(previous.listings.map(item => item.id));
@@ -132,6 +150,12 @@ async function lookup(options, append = false) {
 }
 
 function attachDiscovery() {
+  root.querySelector('#catalog-source')?.addEventListener('change', async event => {
+    const source = event.currentTarget.value;
+    state.examplesOnly = source === 'examples';
+    state.showSamples = source === 'samples';
+    await lookup(state.browseOptions);
+  });
   const search = root.querySelector('#quick-search');
   const submit = query => {
     const sort = /저렴|싼|최저가|낮은\s*가격|가성비|싸게|저가/.test(query) ? 'price' : 'compare';
@@ -251,10 +275,10 @@ function detail() {
   const result = state.selectedFrom === 'results' ? state.results.find(x => x.listingId === item.id) : null;
   const staleResult = isSearchResultStale(result, item);
   return `<main class="container detail-page"><button class="back-link" data-back-list data-fallback="${state.results.length ? 'results' : 'browse'}">← 이전 목록으로 돌아가기</button><div class="detail-grid"><div class="detail-visual visual-${item.category.toLowerCase()}">${productArt(item)}</div>
-    <div class="detail-copy"><div class="detail-kicker">${categories[item.category]} <span>·</span> ${esc(item.brand || '')}${localLab ? ' · 로컬 테스트 전용' : item.isSample ? ' <span>·</span> 시연용 매물' : item.sellerAttestedAt ? ' <span>·</span> 판매자 자체 확인' : ' <span>·</span> 판매자 등록'}</div><h1>${esc(localLab && item.model ? item.model + (item.storageGb ? " " + item.storageGb + "GB" : "") : item.title)}</h1><div class="detail-price">${formatPrice(item.priceKrw)}</div><div class="detail-divider"></div>
+    <div class="detail-copy"><div class="detail-kicker">${categories[item.category]} <span>·</span> ${esc(item.brand || '')}${localLab ? ' · 로컬 테스트 전용' : item.isExample ? ' · 가상 매물 · 거래 불가' : item.isSample ? ' <span>·</span> 시연용 매물' : item.sellerAttestedAt ? ' <span>·</span> 판매자 자체 확인' : ' <span>·</span> 판매자 등록'}</div><h1>${esc((localLab || item.isExample) && item.model ? item.model + (item.storageGb ? " " + item.storageGb + "GB" : "") : item.title)}</h1><div class="detail-price">${formatPrice(item.priceKrw)}</div><div class="detail-divider"></div>
     ${staleResult ? `<div class="result-detail needs"><strong>${icon('alert', 18)} 검색 뒤 판매 정보가 변경됨</strong><p>현재 표시된 가격·상태를 확인하고 새 정보로 다시 검색해 주세요. 이전의 조건 충족 판정은 적용하지 않습니다.</p><button class="btn btn-outline" data-refresh-results>현재 정보로 다시 검색</button></div>` : result ? `<div class="result-detail ${result.matchStatus === 'MATCH' ? 'matched' : 'needs'}"><strong>${result.matchStatus === 'MATCH' ? `${icon('check', 18)} 조건에 맞는 매물` : `${icon('alert', 18)} 확인이 필요한 매물`}</strong><p>${result.matchedFields?.length ? `충족: ${result.matchedFields.map(labelFor).map(esc).join(', ')}` : ''}</p>${result.missingFields?.length ? `<p>확인 필요: ${result.missingFields.map(labelFor).map(esc).join(', ')}</p>` : ''}</div>` : missingBox(item.missingFields)}
-    <div class="detail-table"><div><span>모델</span><strong>${esc(item.model || '확인 필요')}</strong></div><div><span>저장 용량</span><strong>${item.storageGb ? `${esc(item.storageGb)}GB` : '확인 필요'}</strong></div><div><span>제품 상태</span><strong>${conditions[item.condition] || '확인 필요'}</strong></div><div><span>구성품</span><strong>${esc(item.accessories || '확인 필요')}</strong></div>${!localLab && item.sellerAttestedAt ? `<div><span>판매자 확인일</span><strong>${new Date(item.availabilityCheckedAt).toLocaleDateString('ko-KR')}</strong></div>` : ''}</div>${localLab ? "" : `<div class="detail-note">${icon("shield", 19)} 판매자가 직접 입력한 정보예요. 거래 전 실물과 상태를 확인해 주세요.</div>`}${currentRole() === "buyer" && item.model ? `<button class="btn btn-outline detail-action" data-query="${esc(item.model)}">같은 모델 매물 모두 보기 ${icon('arrow', 17)}</button>` : ''}</div></div>
-    <section class="description-section"><h2>판매자의 설명</h2><p>${esc(item.description || '설명이 없습니다.')}</p></section></main>`;
+    <div class="detail-table"><div><span>모델</span><strong>${esc(item.model || '확인 필요')}</strong></div><div><span>저장 용량</span><strong>${item.storageGb ? `${esc(item.storageGb)}GB` : '확인 필요'}</strong></div><div><span>제품 상태</span><strong>${conditions[item.condition] || '확인 필요'}</strong></div><div><span>구성품</span><strong>${esc(item.accessories || '확인 필요')}</strong></div>${!localLab && item.sellerAttestedAt ? `<div><span>판매자 확인일</span><strong>${new Date(item.availabilityCheckedAt).toLocaleDateString('ko-KR')}</strong></div>` : ''}</div>${localLab || item.isExample ? "" : `<div class="detail-note">${icon("shield", 19)} 판매자가 직접 입력한 정보예요. 거래 전 실물과 상태를 확인해 주세요.</div>`}${currentRole() === "buyer" && item.model ? `<button class="btn btn-outline detail-action" data-query="${esc(item.model)}">같은 모델 매물 모두 보기 ${icon('arrow', 17)}</button>` : ''}</div></div>
+    <section class="description-section"><h2>${item.isExample ? '가상 매물 설명' : '판매자의 설명'}</h2><p>${esc(item.description || '설명이 없습니다.')}</p></section></main>`;
 }
 
 function mine() {
@@ -413,6 +437,7 @@ function attach() {
   root.querySelector('#include-samples')?.addEventListener('change', async event => {
     const previous = state.showSamples;
     state.showSamples = event.currentTarget.checked;
+    if (state.showSamples) state.examplesOnly = false;
     try {
       await refresh();
       if (state.page === 'results' && state.purchaseDraft?.status === 'CONFIRMED') {
@@ -488,6 +513,7 @@ function attach() {
   }));
   root.querySelector('[data-show-samples]')?.addEventListener('click', async () => {
     state.showSamples = true;
+    state.examplesOnly = false;
     try { await refresh(); render(); } catch (error) { state.showSamples = false; showError(error); }
   });
   root.querySelectorAll('[data-title-count]').forEach(counter => {
@@ -515,7 +541,14 @@ function attach() {
     state.resultLimits[key] += 6;
     render();
   }));
-  root.querySelectorAll('[data-detail]').forEach(button => button.addEventListener('click', async () => { try { const selected = await api.getListing(button.dataset.detail); navigate('detail', { selected, selectedFrom: state.page }); } catch (error) { showError(error); } }));
+  root.querySelectorAll('[data-detail]').forEach(button => button.addEventListener('click', async () => {
+    try {
+      const id = button.dataset.detail;
+      const example = state.catalog.listings.find(item => item.isExample && item.id === id);
+      const selected = example || await api.getListing(id);
+      navigate('detail', { selected, selectedFrom: state.page });
+    } catch (error) { showError(error); }
+  }));
   root.querySelectorAll('[data-example]').forEach(button => button.addEventListener('click', () => {
     if (state.purchaseDraft?.id) navigate('buy', { purchaseDraft: null, intentText: '', results: [] });
     const text = root.querySelector('#intent-text');
@@ -683,7 +716,7 @@ function attach() {
 async function refresh() {
   lookupVersion++;
   [state.catalog, state.myListings, state.drafts, state.purchaseRequests, state.publicDemands, state.connections, state.notifications, state.tokens] = await Promise.all([
-    readPage(state.browseOptions, state.showSamples), api.listMyListings(), api.listMyDrafts(), api.listMyPurchaseRequests(),
+    readPage(state.browseOptions, state.showSamples, 0, state.examplesOnly), api.listMyListings(), api.listMyDrafts(), api.listMyPurchaseRequests(),
     api.listMyPublicDemands(), api.listConnections(), api.listNotifications(), api.listAgentTokens(),
   ]);
 }
@@ -691,20 +724,32 @@ async function refresh() {
 try {
   if (window.AGENT_MARKET_WEB_AUTH) {
     state.webSession = await api.webSession();
-    if (!state.webSession?.authenticated) location.replace('/login');
+    state.guest = !state.webSession?.authenticated;
   }
-  if (!window.AGENT_MARKET_WEB_AUTH || state.webSession?.authenticated) {
+  if (state.guest) {
+    state.examplesOnly = true;
+    state.catalog = await readPage(initialBrowse, false, 0, true);
+  } else {
     state.demoAuth = (await api.authMode()) === 'demo';
     state.showSamples = state.demoAuth || new URLSearchParams(location.search).get('samples') === '1';
     state.role = localStorage.getItem('agent-market-view-role') === 'seller' ? 'seller' : 'buyer';
     await refresh();
+    // Never replace an empty filtered search with examples. Only choose a
+    // starting catalog when the entire verified marketplace is empty.
+    if (state.webSession?.authenticated && !localLab && !state.showSamples && !state.catalog.total) {
+      state.examplesOnly = true;
+      state.catalog = await readPage(initialBrowse, false, 0, true);
+    }
     state.page = ({ '#browse': 'browse', '#sell': 'sell', '#buy': 'buy', '#mine': 'mine', '#seller-opportunities': 'seller-opportunities', '#demand': 'demand', '#agent': 'agent' })[location.hash] || 'home';
-    history.replaceState({ page: state.page, scrollY: window.scrollY }, '', location.href);
-    window.addEventListener('popstate', event => {
-      captureForms(); state.page = event.state?.page || 'home'; state.error = ''; state.notice = '';
-      render(); requestAnimationFrame(() => window.scrollTo({ top: event.state?.scrollY || 0, behavior: 'instant' }));
-    });
-    render();
   }
+  history.replaceState({ page: state.page, scrollY: window.scrollY }, '', location.href);
+  window.addEventListener('popstate', event => {
+    captureForms();
+    const page = event.state?.page || 'home';
+    state.page = state.guest && !['home', 'browse', 'detail'].includes(page) ? 'home' : page;
+    state.error = ''; state.notice = '';
+    render(); requestAnimationFrame(() => window.scrollTo({ top: event.state?.scrollY || 0, behavior: 'instant' }));
+  });
+  render();
 }
 catch (error) { if (window.AGENT_MARKET_WEB_AUTH && error.status === 401) location.replace('/login'); else { state.error = `매물을 불러오지 못했습니다. ${error.message}`; render(); } }

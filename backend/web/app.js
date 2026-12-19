@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from '../server/database.js';
+import { examplePage } from '../server/example-catalog.js';
+import { ApiError } from '../server/errors.js';
 import { csrfToken, hashPassword, newRecoveryCode, newSessionToken, normalizeLoginName, provisionWebUser,
   recoveryCodeHash, safeEqual, sessionHash, verifyPassword } from './auth.js';
 
@@ -104,6 +106,15 @@ export function createWebServer(options = {}) {
       const url = new URL(request.url, config.origin);
       const path = url.pathname;
       const method = request.method;
+      // Guest searches only read generated examples. Never forward them to the private API.
+      if (method === 'GET' && path === '/web/examples') {
+        const params = url.searchParams;
+        const page = examplePage({
+          query: params.get('query') ?? '', category: params.get('category') ?? 'ALL',
+          sort: params.get('sort') ?? 'compare', offset: Number(params.get('offset') ?? 0),
+        });
+        json(response, 200, page); return;
+      }
       const session = sessionFor(request);
       if (method === 'GET' && path === '/healthz') { json(response, 200, { status: 'ok' }); return; }
       if (method === 'GET' && path === '/web/session') {
@@ -258,7 +269,10 @@ export function createWebServer(options = {}) {
         await serveFile(response, 'account.html', 'text/html; charset=utf-8'); return;
       }
       if (path === '/') {
-        await serveFile(response, session ? 'index.html' : 'landing.html', 'text/html; charset=utf-8'); return;
+        await serveFile(response, 'index.html', 'text/html; charset=utf-8'); return;
+      }
+      if (path === '/about') {
+        await serveFile(response, 'landing.html', 'text/html; charset=utf-8'); return;
       }
       if (path === '/index.html') {
         if (!session) { response.writeHead(302, { Location: '/login' }); response.end(); return; }
@@ -274,7 +288,8 @@ export function createWebServer(options = {}) {
       if (path === '/src/landing.css') { await serveFile(response, 'src/landing.css', 'text/css; charset=utf-8'); return; }
       error(response, 404, 'NOT_FOUND', '페이지를 찾을 수 없습니다.');
     } catch (cause) {
-      if (cause instanceof SyntaxError) error(response, 400, 'INVALID_JSON', 'JSON 요청을 확인해 주세요.');
+      if (cause instanceof ApiError) error(response, cause.status, cause.code, cause.message);
+      else if (cause instanceof SyntaxError) error(response, 400, 'INVALID_JSON', 'JSON 요청을 확인해 주세요.');
       else if (cause.status === 413) error(response, 413, 'PAYLOAD_TOO_LARGE', cause.message);
       else error(response, 502, 'WEB_GATEWAY_ERROR', '서버 요청을 처리하지 못했습니다.');
     }

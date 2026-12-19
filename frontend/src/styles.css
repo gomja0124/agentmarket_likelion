@@ -274,3 +274,23 @@ html[data-market-role="seller"] .section-kicker{color:#94653e}
   #browse-sort{font-size:12px}.browse-count{margin:17px 0 14px}.browse-count h2{font-size:18px}
   .lab-banner{font-size:11px}
 }
+
+/* Public search shares the signed-in layout. */
+.guest-links,.guest-footer{display:flex;align-items:center;gap:24px;font-size:14px;font-weight:700}
+.guest-links{margin-left:auto}
+.guest-links a,.guest-footer a{color:#365144;text-decoration:none;white-space:nowrap}
+.guest-links a:last-child{padding:10px 16px;border-radius:10px;color:white;background:#164d39}
+.guest-links a:hover,.guest-footer a:hover,.example-note a:hover{text-decoration:underline}
+.guest-footer{display:none}
+.example-note a{color:var(--pine);font-weight:700;white-space:nowrap;margin-left:5px;text-underline-offset:3px}
+#catalog-source{font-size:13px;color:var(--pine);font-weight:700;border:1px solid #dae5dd;border-radius:8px;background:#fff;padding:7px;cursor:pointer}
+.browse-count{flex-wrap:wrap}
+@media(max-width:700px){
+  .guest-links{gap:12px;font-size:13px}
+  .guest-links a:nth-child(-n+2){display:none}
+  .guest-links a:last-child{padding:8px 11px}
+  .guest-footer{display:flex;justify-content:center;padding:14px 0 30px;font-size:13px}
+  .example-note{margin-top:0;font-size:12px}
+  #catalog-source{font-size:12px}
+}
+@media(max-width:360px){.guest-links{gap:8px}.guest-links a:last-child{padding:8px}}

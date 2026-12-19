@@ -35,7 +35,8 @@ test('Web login creates a server session and forwards only its verified identity
     const user = await provisionWebUser(web.store, { loginName: 'Buyer_One', nickname: '구매자', password: 'this-is-a-strong-password' });
     const landing = await fetch(`${webUrl}/`);
     assert.equal(landing.status, 200);
-    const landingHtml = await landing.text();
+    assert.match(await landing.text(), /src\/app\.js/);
+    const landingHtml = await (await fetch(webUrl + '/about')).text();
     assert.match(landingHtml, /Agent와 함께 찾고/);
     assert.match(landingHtml, /href="\/register"/);
     assert.match(landingHtml, /href="\/login"/);

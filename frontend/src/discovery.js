@@ -6,7 +6,8 @@ export const initialBrowse = { query: '', category: 'ALL', sort: 'compare' };
 const pageSize = 6;
 
 // The standalone static demo has no API. Keep its literal search available.
-export async function readPage(options, includeSamples, offset = 0) {
+export async function readPage(options, includeSamples, offset = 0, examplesOnly = false) {
+  if (examplesOnly) return api.browseExamples({ ...options, offset });
   if (!isDemo) return api.browseListings({ ...options, includeSamples, offset, limit: pageSize });
   const rows = (await api.listListings()).filter(item => item.status === 'ACTIVE' &&
     (options.category === 'ALL' || options.category === item.category) && matchesBrowseQuery(item, options.query))
@@ -15,7 +16,7 @@ export async function readPage(options, includeSamples, offset = 0) {
     nextOffset: offset + pageSize < rows.length ? offset + pageSize : null };
 }
 
-export function discoveryView({ catalog, browseOptions }, { esc, icon, productArt, sampleToggle, localLab }) {
+export function discoveryView({ catalog, browseOptions, guest }, { esc, icon, productArt, sampleToggle, localLab }) {
   const { query, category, sort } = browseOptions;
   const { listings, filters, total, modelCount, nextOffset, message, order, priority } = catalog;
   const examples = isDemo ? ['아이폰', '갤럭시', '아이패드'] : ['상태 좋은 아이폰', '256기가 이상 태블릿', 'S23 박스 포함'];
@@ -26,7 +27,7 @@ export function discoveryView({ catalog, browseOptions }, { esc, icon, productAr
     .map(([key, name]) => `<button data-category="${key}" aria-pressed="${category === key}">${name}</button>`).join('');
   const tile = item => {
     const color = [...item.id].reduce((sum, s) => sum + s.charCodeAt(0), 0) % 6;
-    const name = (localLab ? item.model : item.title) || item.model;
+    const name = (localLab || item.isExample ? item.model : item.title) || item.model;
     const info = [item.storageGb ? item.storageGb + 'GB' : '용량 미확인', conditions[item.condition] || '상태 미확인'];
     const battery = item.description?.match(/배터리\s*(?:(?:성능|효율|건강|최대치)\s*){0,2}(\d{1,3})\s*%/);
     if (battery) info.push('배터리 ' + battery[1] + '%');
@@ -38,7 +39,7 @@ export function discoveryView({ catalog, browseOptions }, { esc, icon, productAr
         <span class="offer-parts">${esc(item.accessories || '구성품 미확인')}</span>
         <b>${formatPrice(item.priceKrw)}</b>
       </span>
-      ${item.isSample ? '<span class="offer-sample">시연용</span>' : ''}
+      ${item.isSample && !item.isExample ? '<span class="offer-sample">시연용</span>' : ''}
     </button>`;
   };
   return `<main class="discovery">
@@ -65,10 +66,11 @@ export function discoveryView({ catalog, browseOptions }, { esc, icon, productAr
         </div>
       </div>
       <div class="browse-count" aria-live="polite">
-        <h2>${label} <span>${total}건</span></h2>
+        <h2>${catalog.examplesOnly && !active ? '가상 매물' : label} <span>${total}건</span></h2>
         ${modelCount > 1 && order === 'compare' ? `<span>${modelCount}개 모델</span>` : ''}
         ${active ? '<button data-query="">초기화</button>' : ''}
       </div>
+      ${catalog.examplesOnly ? `<p class="applied example-note">검색 체험용 가상 매물로, 거래할 수 없어요.${guest ? ' <a href="/login">로그인하고 실매물 보기</a>' : ' 상단 메뉴에서 실매물로 전환할 수 있어요.'}</p>` : ''}
       ${query && filters.length ? `<p class="applied">적용한 조건 · ${filters.map(esc).join(' · ')}</p>` : ''}
       ${message && total ? `<p class="applied" role="status">${esc(message)}</p>` : ''}
       ${total ? `<div class="offers">${listings.map(tile).join('')}</div>` :

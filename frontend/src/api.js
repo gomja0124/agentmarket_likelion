@@ -57,6 +57,9 @@ export const api = {
   async authMode() {
     return isDemo ? 'local' : (await request('/api/health')).authMode;
   },
+  async browseExamples(options) {
+    return request('/web/examples?' + new URLSearchParams(options));
+  },
   async browseListings(options) {
     return request('/api/listings/browse', { method: 'POST', body: options });
   },

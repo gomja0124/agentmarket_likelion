@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { Store } from './database.js';
 import { ApiError, forbidden, invalidState, notFound, validationError } from './errors.js';
 import { browseInventory } from './browse.js';
+import { examplePage, getExample } from './example-catalog.js';
 import { matchListings } from './matching.js';
 import { listingAdvice } from './listing-advice.js';
 import { purchaseRequestResponse } from './purchase-api.js';
@@ -195,6 +196,7 @@ export function createApiServer({
       }
       if (method === 'POST' && path === '/api/listings/browse') {
         if (!body || typeof body !== 'object' || Array.isArray(body)) throw validationError('검색 조건을 확인해 주세요.');
+        if (body.examplesOnly === true) { send(response, 200, examplePage(body)); return; }
         const includeSamples = auth.mode === 'demo' || body.includeSamples === true;
         const page = browseInventory(store.listListings({ includeSamples, withImages: false }), body);
         for (const item of page.listings) {
@@ -234,6 +236,8 @@ export function createApiServer({
         send(response, 200, purchaseRequestResponse(value)); return;
       }
       if (method === 'GET' && segments.length === 3 && segments[0] === 'api' && segments[1] === 'listings') {
+        const example = getExample(segments[2]);
+        if (example) { send(response, 200, example); return; }
         const listing = store.getListing(segments[2]);
         if (!listing) throw notFound('매물을 찾을 수 없습니다.');
         if (!store.isPublicListing(listing) && listing.sellerId !== context.userId) throw notFound('매물을 찾을 수 없습니다.');

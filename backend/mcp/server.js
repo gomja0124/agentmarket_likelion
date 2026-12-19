@@ -276,7 +276,8 @@ function stripUndefined(object) {
 export function createAgentMarketServer({ api, webUrl = process.env.AGENT_MARKET_WEB_URL || '', scopes = null, localLab = false,
   step2 = process.env.AGENT_MARKET_ENABLE_STEP2 === '1' } = {}) {
   if (!api) throw new Error('createAgentMarketServer에는 api가 필요합니다.');
-  const recommendation = localLab ? LAB_CONTEXT + ' ' + MARKET_GUIDE.recommendation : MARKET_GUIDE.recommendation;
+  const recommendation = localLab ? LAB_CONTEXT + ' ' + MARKET_GUIDE.recommendation
+    : MARKET_GUIDE.recommendation + ' 웹 첫 화면의 가상 매물을 요청하면 browse_listings에 examplesOnly=true를 지정하고 거래 불가임을 밝힌다. 실매물과 섞지 않는다.';
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: instructionsText(step2, recommendation) });
   const guard = fn => async args => { try { return ok(await fn(args)); } catch (error) { return fail(error); } };
   const has = scope => scopes == null || scopes.includes(scope);
@@ -314,6 +315,7 @@ export function createAgentMarketServer({ api, webUrl = process.env.AGENT_MARKET
       sort: z.enum(['compare', 'price']).optional().describe('기본은 모델별 최저가 먼저, price는 전체 낮은 가격순'),
       offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(24).optional().describe('페이지당 1~24건, 기본 6건'),
       includeSamples: z.boolean().optional().describe('시연용 매물도 포함할 때만 true'),
+      examplesOnly: z.boolean().optional().describe('웹 첫 화면과 같은 가상 매물만 비교할 때 true. 실제 거래 불가'),
     },
   }, async options => {
     const page = await api.browseListings(options);
