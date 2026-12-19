@@ -37,13 +37,13 @@ test('Web login creates a server session and forwards only its verified identity
     assert.equal(landing.status, 200);
     assert.match(await landing.text(), /src\/app\.js/);
     const landingHtml = await (await fetch(webUrl + '/about')).text();
-    assert.match(landingHtml, /Agent와 함께 찾고/);
+    assert.match(landingHtml, /원하는 조건으로 찾고/);
     assert.match(landingHtml, /href="\/register"/);
     assert.match(landingHtml, /href="\/login"/);
     assert.doesNotMatch(landingHtml, /src\/app\.js/);
     const sellerPage = await fetch(`${webUrl}/sell`);
     assert.equal(sellerPage.status, 200);
-    assert.match(await sellerPage.text(), /실제 판매할 기기/);
+    assert.match(await sellerPage.text(), /판매할 기기를/);
     assert.equal((await fetch(`${webUrl}/src/landing.css`)).status, 200);
     assert.equal((await fetch(`${webUrl}/index.html`)).url, `${webUrl}/login`);
     assert.equal((await fetch(`${webUrl}/api/me`)).status, 401);

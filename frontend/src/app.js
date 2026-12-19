@@ -1,3 +1,5 @@
+import { deviceArt, specDetails } from './device.js';
+import { browseHash, parseBrowseHash, restoreBrowse } from './browse-route.js';
 import { api, currentDemoAccount, isDemo, switchDemoAccount } from './api.js';
 import { categories, conditions, formatPrice, labelFor } from './data.js';
 import { isSearchResultStale, listingMissing, listingPublicVerificationMissing, requestMissing, unresolvedFields } from './matching.js';
@@ -8,7 +10,6 @@ import { prepareListingPhoto } from './photo.js';
 const root = document.querySelector('#app');
 const state = { page: 'home', myListings: [], drafts: [], purchaseRequests: [], results: [], selected: null,
   listingDraft: null, purchaseDraft: null, publicDemands: [], connections: [], notifications: [], listingAdvice: null,
-  adviceIncludeSamples: false,
   selectedDemand: null, sellerMatches: [], matchingListing: null, chatConnection: null, chatMessages: [],
   tokens: [], issuedToken: null, demoAuth: false, webSession: null,
   browseOptions: initialBrowse, catalog: { listings: [], total: 0, filters: [] }, showSamples: false, notice: '', error: '', intentText: '',
@@ -36,18 +37,25 @@ const icon = (name, size = 20) => {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
 };
 const localLab = Boolean(window.AGENT_MARKET_LOCAL_LAB);
-const phoneArt = item => `<div class="device-art ${item.category === 'TABLET' ? 'tablet-art' : ''}"><div class="device-screen"><div class="screen-glow"></div><div class="screen-orb"></div></div></div>`;
 const productArt = item => item.images?.[0] && !(localLab && item.title?.startsWith('[로컬 가상]'))
   ? `<img class="product-photo" src="${esc(item.images[0])}" alt="${esc(item.model)} 사진" />`
-  : phoneArt(item);
+  : deviceArt(item);
+
+const startBrowse = () => ({ ...initialBrowse, sort: state.examplesOnly ? 'explore' : 'compare' });
+const listingPage = () => state.page === 'browse' || (state.page === 'home' && currentRole() === 'buyer');
+function syncBrowse() {
+  history.replaceState({ page: state.page, scrollY: window.scrollY }, '', browseHash(state));
+}
 
 function navigate(page, extra = {}) {
   lookupVersion++;
   if (page === 'results') state.resultLimits = { matches: 6, needs: 6 };
   if (page !== 'agent') state.issuedToken = null;
-  history.replaceState({ page: state.page, scrollY: window.scrollY }, '', location.href);
+  if (listingPage()) syncBrowse();
+  else history.replaceState({ ...history.state, page: state.page, scrollY: window.scrollY }, '', location.href);
   Object.assign(state, extra, { page, error: '', notice: '' });
-  history.pushState({ page, scrollY: 0 }, '', `#${page}`);
+  const target = page === 'detail' ? browseHash(state, true) : listingPage() ? browseHash(state) : '#' + page;
+  history.pushState({ page, scrollY: 0, fromList: page === 'detail' }, '', target);
   render(); window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 const currentRole = () => state.demoAuth ? currentDemoAccount() : state.role;
@@ -69,7 +77,7 @@ function header() {
     <button class="brand" data-nav="home" aria-label="Agent Market 홈"><span class="brand-mark">a<span>.</span></span><span>agent market</span></button>
     <nav class="guest-links" aria-label="주요 메뉴">
       <a href="/about">서비스 소개</a><a href="/sell">판매하기</a>
-      <a href="/login">로그인</a><a href="/register">회원가입</a>
+      <a href="/login${esc(browseHash(state, state.page === 'detail'))}">로그인</a><a href="/register${esc(browseHash(state, state.page === 'detail'))}">회원가입</a>
     </nav>
   </div></header>`;
   const buyer = currentRole() === 'buyer';
@@ -95,7 +103,7 @@ function card(item, result) {
   const match = result?.matchStatus;
   return `<button class="product-card" data-detail="${esc(item.id)}" aria-label="${esc(item.title)} 상세 보기">
     <div class="card-visual visual-${item.category.toLowerCase()}">${productArt(item)}<span class="card-category">${categories[item.category] || '기기'}</span></div>
-    <div class="card-body"><div class="card-topline"><span>${esc(item.brand || '')}</span>${localLab ? '<span class="sample-badge">가상 매물</span>' : item.isSample ? '<span class="sample-badge">시연용 매물</span>' : `<span class="sample-badge">${item.sellerAttestedAt ? '판매자 확인' : '판매자 등록'}</span>`}${match ? `<span class="match-badge ${match === 'MATCH' ? 'match' : 'needs'}">${match === 'MATCH' ? '조건 충족' : '확인 필요'}</span>` : ''}</div>
+    <div class="card-body"><div class="card-topline"><span>${esc(item.brand || '')}</span>${localLab ? '<span class="sample-badge">가상 매물</span>' : item.isSample ? '<span class="sample-badge">예시 매물</span>' : `<span class="sample-badge">${item.sellerAttestedAt ? '판매자 확인' : '판매자 등록'}</span>`}${match ? `<span class="match-badge ${match === 'MATCH' ? 'match' : 'needs'}">${match === 'MATCH' ? '조건 충족' : '확인 필요'}</span>` : ''}</div>
     <h3>${esc(item.title)}</h3><p class="card-meta">${esc(item.model || '모델 확인 필요')} <span>·</span> ${item.storageGb ? `${esc(item.storageGb)}GB` : '용량 확인 필요'} <span>·</span> ${conditions[item.condition] || '상태 확인 필요'}</p>
     ${result ? `<p class="card-reason">${result.matchedFields?.length ? `충족: ${result.matchedFields.map(labelFor).map(esc).join(', ')}` : ''}${result.missingFields?.length ? `<br>확인 필요: ${result.missingFields.map(labelFor).map(esc).join(', ')}` : ''}</p>` : item.missingFields?.length ? `<p class="card-reason">확인 필요: ${item.missingFields.map(labelFor).map(esc).join(', ')}</p>` : ''}
     <div class="card-bottom"><strong>${formatPrice(item.priceKrw)}</strong><span>${icon('arrow', 18)}</span></div></div></button>`;
@@ -106,20 +114,19 @@ function home() {
 }
 
 function browse() {
-  return discoveryView(state, { esc, icon, productArt, localLab, sampleToggle: catalogSelector });
+  return discoveryView(state, { esc, icon, productArt, localLab, catalogSelector });
 }
 
 function catalogSelector() {
   if (state.guest || state.demoAuth || localLab || isDemo) return '';
   return `<select aria-label="매물 종류" id="catalog-source">
-    <option value="live" ${!state.examplesOnly && !state.showSamples ? 'selected' : ''}>실매물</option>
-    <option value="examples" ${state.examplesOnly ? 'selected' : ''}>가상 매물</option>
-    <option value="samples" ${state.showSamples ? 'selected' : ''}>실매물 + 시연용</option>
+    <option value="live" ${!state.examplesOnly ? 'selected' : ''}>판매 중</option>
+    <option value="examples" ${state.examplesOnly ? 'selected' : ''}>예시 매물</option>
   </select>`;
 }
 
 let lookupVersion = 0;
-async function lookup(options, append = false) {
+async function lookup(options, append = false, examples = state.examplesOnly) {
   const version = ++lookupVersion;
   const page = state.page;
   const previous = state.catalog;
@@ -128,17 +135,19 @@ async function lookup(options, append = false) {
   const pending = root.querySelector(append ? '[data-more-offers]' : '#quick-search button');
   if (pending) pending.disabled = true;
   try {
-    const result = await readPage(options, state.showSamples, offset, state.examplesOnly);
+    const result = await readPage(options, state.showSamples, offset, examples);
     if (version !== lookupVersion || state.page !== page) return;
     if (append) {
       const seen = new Set(previous.listings.map(item => item.id));
       result.listings = previous.listings.concat(result.listings.filter(item => !seen.has(item.id)));
     }
+    state.examplesOnly = examples;
     state.catalog = result;
     state.browseOptions = options;
     state.error = ''; state.notice = '';
     if (!['home', 'browse'].includes(page)) navigate('browse', { results: [] });
     else {
+      syncBrowse();
       render();
       if (append) root.querySelectorAll('.offer')[previous.listings.length]?.focus({ preventScroll: true });
     }
@@ -150,32 +159,35 @@ async function lookup(options, append = false) {
 }
 
 function attachDiscovery() {
-  root.querySelector('#catalog-source')?.addEventListener('change', async event => {
-    const source = event.currentTarget.value;
-    state.examplesOnly = source === 'examples';
-    state.showSamples = source === 'samples';
-    await lookup(state.browseOptions);
-  });
+  function changeSource(examples) {
+    const options = { ...state.browseOptions };
+    if (!options.query && options.category === 'ALL') options.sort = examples ? 'explore' : 'compare';
+    return lookup(options, false, examples);
+  }
+  root.querySelector('#catalog-source')?.addEventListener('change', event => changeSource(event.target.value === 'examples'));
+  root.querySelector('[data-examples]')?.addEventListener('click', () => changeSource(true));
+  root.querySelector('[data-retry-query]')?.addEventListener('click', event =>
+    lookup({ ...state.browseOptions, query: event.currentTarget.dataset.retryQuery }));
   const search = root.querySelector('#quick-search');
   const submit = query => {
     const sort = /저렴|싼|최저가|낮은\s*가격|가성비|싸게|저가/.test(query) ? 'price' : 'compare';
-    return lookup({ ...initialBrowse, query, sort });
+    return lookup(query ? { ...initialBrowse, query, sort } : startBrowse());
   };
   search?.addEventListener('submit', event => {
     event.preventDefault();
     submit(search.elements.query.value.trim());
   });
   root.querySelectorAll('[data-query]').forEach(button => button.addEventListener('click', () => submit(button.dataset.query)));
-  root.querySelectorAll('[data-category]').forEach(button => button.addEventListener('click', () =>
-    lookup({ ...state.browseOptions, category: button.dataset.category })));
+  root.querySelectorAll('[data-category]').forEach(button => button.addEventListener('click', () => {
+    const category = button.dataset.category;
+    const options = { ...state.browseOptions, category };
+    if (category !== 'ALL' && options.sort === 'explore') options.sort = 'compare';
+    lookup(options);
+  }));
   root.querySelector('#browse-sort')?.addEventListener('change', e => lookup({ ...state.browseOptions, sort: e.target.value }));
   root.querySelector('[data-more-offers]')?.addEventListener('click', () => lookup(state.browseOptions, true));
 }
 
-function sampleToggle() {
-  if (state.demoAuth || localLab) return '';
-  return `<label class="sample-toggle"><input id="include-samples" type="checkbox" ${state.showSamples ? 'checked' : ''} /><span>시연용 매물도 보기</span></label>`;
-}
 
 
 const field = (label, name, content, hint = '') => `<label class="field"><span class="field-label">${label}</span>${content}${hint ? `<small>${hint}</small>` : ''}</label>`;
@@ -185,26 +197,27 @@ const storageOptions = '<datalist id="storage-options"><option value="64"></opti
 const wonPreview = value => value && /^\d+$/.test(String(value)) ? `${(Number(value) / 10000).toLocaleString('ko-KR')}만 원` : '숫자를 입력하면 만 원 단위로 표시됩니다.';
 const categorySelect = value => `<select name="category" required><option value="">기기를 선택해 주세요</option>${Object.entries(categories).map(([key, label]) => `<option value="${key}" ${value === key ? 'selected' : ''}>${label}</option>`).join('')}</select>`;
 const conditionSelect = value => `<select name="condition"><option value="">상태를 선택해 주세요</option>${Object.entries(conditions).map(([key, label]) => `<option value="${key}" ${value === key ? 'selected' : ''}>${label}</option>`).join('')}</select>`;
-const missingBox = fields => fields?.length ? `<div class="missing-box">${icon('alert', 19)}<div><strong>확인할 정보가 있어요</strong><p>${fields.map(labelFor).map(esc).join(', ')} 항목을 확인해 주세요. 알 수 없는 정보는 추정하지 않습니다.</p></div></div>` : '';
-const questionsBox = questions => questions?.length ? `<div class="question-box"><strong>추가로 확인할 질문</strong><ul>${questions.map(question => `<li>${esc(question)}</li>`).join('')}</ul></div>` : '';
+const missingBox = fields => fields?.length ? `<div class="missing-box">${icon('alert', 19)}<div><strong>확인할 정보가 있어요</strong><p>${fields.map(labelFor).map(esc).join(', ')} 항목을 확인해 주세요.</p></div></div>` : '';
+const questionsBox = questions => questions?.length ? `<div class="question-box"><strong>추가로 확인할 질문</strong><ul>${questions.map(question => `<li>${esc(question.replaceAll("핸드폰", "스마트폰"))}</li>`).join('')}</ul></div>` : '';
 
 function sell() {
   const draft = state.listingDraft || {};
-  const missing = listingMissing(draft);
-  return `<main class="container form-layout"><div class="form-head"><span class="section-kicker">SELL YOUR DEVICE</span><h1>기기를 판매해 볼까요?</h1><p>정보를 입력하고 검토한 뒤, 게시 여부는 직접 결정해 주세요.</p></div>
+  return `<main class="container form-layout"><div class="form-head"><h1>기기를 판매해 볼까요?</h1><p>정보를 입력하고 검토한 뒤, 게시 여부는 직접 결정해 주세요.</p></div>
     <div class="form-columns"><div class="form-panel"><div class="panel-heading"><div class="step-number">01</div><div><h2>판매 정보 입력</h2><p>알고 있는 정보만 정확하게 적어 주세요.</p></div></div>
-    ${isDemo ? `<button class="sample-link" id="load-agent-listing">${icon('spark', 18)} Agent 초안 예시 불러오기 ${icon('arrow', 16)}</button>` : ''}
-    ${missingBox(unresolvedFields(draft, listingMissing))}${questionsBox(draft.nextQuestions)}
+    ${isDemo ? `<button class="sample-link" id="load-agent-listing">${icon('spark', 18)} AI 초안 예시 불러오기 ${icon('arrow', 16)}</button>` : ''}
+    ${draft.id ? missingBox(unresolvedFields(draft, listingMissing)) + questionsBox(draft.nextQuestions) : ''}
     <form id="sell-form">${storageOptions}<div class="form-grid">${field('기기 종류 *', 'category', categorySelect(draft.category))}${field('브랜드', 'brand', input('brand', '예: Apple', draft.brand))}</div>
-    <div class="form-grid">${field('모델명 *', 'model', input('model', '예: iPhone 15 Pro', draft.model, 'text', true))}${field('저장 용량 (공개 시 필수)', 'storageGb', input('storageGb', '예: 256', draft.storageGb, 'number'), 'GB 단위 · 1GB 이상의 정수')}</div>
+    <div class="form-grid">${field('모델명 *', 'model', input('model', '예: iPhone 15 Pro', draft.model, 'text', true))}${field('저장 용량 (공개 시 필수)', 'storageGb', input('storageGb', '예: 256', draft.storageGb, 'number'), 'GB 단위')}</div>
     ${field('제목', 'title', input('title', '제목을 입력해 주세요', draft.title), `최대 200자 · <span data-title-count>${String(draft.title || '').length}</span>/200자`)}
-    <div class="form-grid">${field('가격 *', 'priceKrw', input('priceKrw', '예: 800000', draft.priceKrw, 'number', true), `원 단위 · 1억 원 이하 · <span data-won-preview="priceKrw">${wonPreview(draft.priceKrw)}</span>`)}${field('제품 상태 (공개 시 필수)', 'condition', conditionSelect(draft.condition))}</div>
+    <div class="form-grid">${field('가격 *', 'priceKrw', input('priceKrw', '예: 800000', draft.priceKrw, 'number', true), `<span data-won-preview="priceKrw">${wonPreview(draft.priceKrw)}</span>`)}${field('제품 상태 (공개 시 필수)', 'condition', conditionSelect(draft.condition))}</div>
     ${field('구성품', 'accessories', input('accessories', '예: 박스, 충전 케이블', draft.accessories))}
     ${field('상세 설명 (공개 시 10자 이상)', 'description', `<textarea name="description" rows="5" placeholder="기기의 상태와 특징을 알려주세요">${esc(draft.description)}</textarea>`)}
-    ${field('직접 촬영한 실물 사진 (공개 시 필수)', 'photo', `<div class="upload-box">${icon('upload', 21)}<span>${draft.images?.length ? '사진 바꾸기' : '사진을 선택해 주세요'}</span><small>최대 15MB · 업로드 전에 크기를 줄여 저장 · AI 분석에는 사용하지 않음</small><input name="photo" type="file" accept="image/*" aria-label="사진 업로드" /></div>${draft.images?.[0] ? `<div class="photo-preview"><img src="${esc(draft.images[0])}" alt="현재 등록할 기기 사진" /><button type="button" data-remove-photo>사진 제거</button></div>` : ''}`)}
-    ${!isDemo ? `<div class="advice-controls"><button type="button" class="btn btn-outline" id="listing-advice-button">사양 확인 질문·가격 근거 보기</button><label><input id="advice-include-samples" type="checkbox" ${state.adviceIncludeSamples ? 'checked' : ''} /> 시연용 가격 계산 예시 포함</label></div>${state.listingAdvice ? `<div class="advice-box"><strong>입력 정보 점검</strong>${state.listingAdvice.questions.length ? `<ul>${state.listingAdvice.questions.map(question => `<li>${esc(question)}</li>`).join('')}</ul>` : '<p>추가 확인 질문이 없음.</p>'}<strong>가격 근거</strong><p>${esc(state.listingAdvice.priceAssessment)}</p>${state.listingAdvice.recommendedRange ? `<p>판매 희망가 참고 범위: ${formatPrice(state.listingAdvice.recommendedRange.lowerKrw)}~${formatPrice(state.listingAdvice.recommendedRange.upperKrw)} · 비교 ${state.listingAdvice.realCount}건</p>` : state.listingAdvice.demonstrationRange ? `<p>시연 데이터 계산 예시: ${formatPrice(state.listingAdvice.demonstrationRange.lowerKrw)}~${formatPrice(state.listingAdvice.demonstrationRange.upperKrw)} · 실제 시세 아님</p>` : ''}<small>${esc(state.listingAdvice.method)}</small></div>` : ''}` : ''}
+    ${field('직접 촬영한 실물 사진 (공개 시 필수)', 'photo', `<div class="upload-box">${icon('upload', 21)}<span>${draft.images?.length ? '사진 바꾸기' : '사진을 선택해 주세요'}</span><small>최대 15MB · 사진은 크기를 줄여 저장해요.</small><input name="photo" type="file" accept="image/*" aria-label="사진 업로드" /></div>${draft.images?.[0] ? `<div class="photo-preview"><img src="${esc(draft.images[0])}" alt="현재 등록할 기기 사진" /><button type="button" data-remove-photo>사진 제거</button></div>` : ''}`)}
+    ${!isDemo ? `<div class="advice-controls"><button type="button" class="btn btn-outline" id="listing-advice-button">등록 정보와 가격 점검</button></div>
+      ${state.listingAdvice ? `<div class="advice-box">${state.listingAdvice.questions.length ? `<ul>${state.listingAdvice.questions.map(q => `<li>${esc(q)}</li>`).join('')}</ul>` : ''}
+        <p>${state.listingAdvice.recommendedRange ? `비슷한 판매글 ${state.listingAdvice.realCount}건 · ${formatPrice(state.listingAdvice.recommendedRange.lowerKrw)}~${formatPrice(state.listingAdvice.recommendedRange.upperKrw)}` : '가격을 비교할 만한 판매글이 아직 부족해요.'}</p></div>` : ''}` : ''}
     <div class="form-actions"><button type="submit" class="btn btn-outline" name="action" value="save">임시저장</button><button type="submit" class="btn btn-dark" name="action" value="review">검토하기 ${icon('arrow', 18)}</button></div></form></div>
-    <aside class="side-panel"><div class="side-icon">${icon('shield', 24)}</div><h3>게시 전, 한 번 더 확인해요</h3><p>Agent가 만든 내용도 틀릴 수 있어요. 모델과 가격, 상태를 직접 확인한 뒤 게시해 주세요.</p><div class="side-rule"></div><ul><li>${icon('check', 16)} 초안은 자동 게시되지 않아요</li><li>${icon('check', 16)} 필수 정보가 있어야 게시할 수 있어요</li><li>${icon('check', 16)} 사진에서 상태를 추정하지 않아요</li></ul></aside></div></main>`;
+    <aside class="side-panel"><h3>게시 전 확인</h3><p>모델과 가격, 흠집이 정확한지 확인해 주세요. 직접 게시하기 전까지는 나만 볼 수 있어요.</p></aside></div></main>`;
 }
 
 function reviewListing() {
@@ -212,24 +225,25 @@ function reviewListing() {
   if (!d) return sell();
   const missing = unresolvedFields(d, listingMissing);
   const publicMissing = isDemo ? [] : listingPublicVerificationMissing(d);
-  return `<main class="container review-page"><button class="back-link" data-nav="sell">← 정보 수정하기</button><div class="review-title"><span class="section-kicker">FINAL REVIEW</span><h1>판매글을 확인해 주세요</h1><p>아래 내용을 검토한 뒤 직접 게시할 수 있어요.</p></div>
-    <div class="review-grid"><div class="review-card"><div class="review-visual visual-${(d.category || 'PHONE').toLowerCase()}">${productArt(d)}</div><div class="review-content"><div class="agent-label">${icon('spark', 16)} ${d.source === 'AGENT' ? 'Agent 초안' : '직접 작성한 초안'}</div><h2>${esc(d.title || `${d.model || '모델 미입력'} 판매글`)}</h2><strong class="review-price">${formatPrice(d.priceKrw)}</strong><div class="detail-table"><div><span>기기 종류</span><strong>${categories[d.category] || '확인 필요'}</strong></div><div><span>모델</span><strong>${esc(d.model || '확인 필요')}</strong></div><div><span>용량</span><strong>${d.storageGb ? `${esc(d.storageGb)}GB` : '확인 필요'}</strong></div><div><span>상태</span><strong>${conditions[d.condition] || '확인 필요'}</strong></div><div><span>구성품</span><strong>${esc(d.accessories || '확인 필요')}</strong></div></div><h3>설명</h3><p class="description">${esc(d.description || '설명이 없습니다.')}</p></div></div>
+  return `<main class="container review-page"><button class="back-link" data-nav="sell">← 정보 수정하기</button><div class="review-title"><h1>판매글을 확인해 주세요</h1><p>아래 내용을 검토한 뒤 직접 게시할 수 있어요.</p></div>
+    <div class="review-grid"><div class="review-card"><div class="review-visual visual-${(d.category || 'PHONE').toLowerCase()}">${productArt(d)}</div><div class="review-content"><div class="agent-label">${icon('spark', 16)} ${d.source === 'AGENT' ? 'AI 초안' : '직접 작성한 초안'}</div><h2>${esc(d.title || `${d.model || '모델 미입력'} 판매글`)}</h2><strong class="review-price">${formatPrice(d.priceKrw)}</strong><div class="detail-table"><div><span>기기 종류</span><strong>${categories[d.category] || '확인 필요'}</strong></div><div><span>모델</span><strong>${esc(d.model || '확인 필요')}</strong></div><div><span>용량</span><strong>${d.storageGb ? `${esc(d.storageGb)}GB` : '확인 필요'}</strong></div><div><span>상태</span><strong>${conditions[d.condition] || '확인 필요'}</strong></div><div><span>구성품</span><strong>${esc(d.accessories || '확인 필요')}</strong></div></div><h3>설명</h3><p class="description">${esc(d.description || '설명이 없습니다.')}</p></div></div>
     <div class="approval-panel"><div class="approval-icon">${icon('shield', 27)}</div><h2>게시 승인은 직접</h2><p>게시한 뒤 실물 정보 확인을 마치면 구매자의 검색과 구해요 매칭에 노출됩니다.</p>${missingBox(missing)}${publicMissing.length ? `<div class="missing-box"><strong>검색 노출 전 필요한 정보</strong><p>${[...new Set(publicMissing)].map(labelFor).map(esc).join(', ')} 항목을 보완해 주세요.</p></div>` : ''}${questionsBox(d.nextQuestions)}
     <button class="btn btn-dark full" id="publish-button" ${listingMissing(d).length || publicMissing.length ? 'disabled' : ''}>확인하고 게시하기 ${icon('arrow', 18)}</button><button class="btn btn-plain full" data-nav="sell">계속 수정하기</button></div></div></main>`;
 }
 
 function buy() {
   const d = state.purchaseDraft || {};
-  return `<main class="container form-layout"><div class="form-head"><span class="section-kicker">FIND YOUR MATCH</span><h1>${d.id ? '저장한 구매 조건 수정' : '새 구매 조건 만들기'}</h1><p>${d.id ? '이 화면에서 저장하면 선택한 조건만 변경됩니다. 다른 기기를 찾으려면 새 구매 조건을 만드세요.' : '조건을 저장해 다시 검색할 수 있어요. 저장한 조건은 비공개예요.'}</p>${d.id ? '<button class="btn btn-outline" data-new-purchase>+ 다른 구매 조건 만들기</button>' : ''}</div>
-    ${state.purchaseRequests.length ? `<details class="fold"><summary>저장한 구매 조건 · ${state.purchaseRequests.length}건</summary><div class="draft-list">${state.purchaseRequests.map(request => { const demand = state.publicDemands.find(item => item.purchaseRequestId === request.id); return `<button data-edit-request="${esc(request.id)}"><div><span class="status-pill draft">${request.status === 'CONFIRMED' ? '검색 조건 확정됨' : '조건 보완 필요'}</span><h3>${esc(request.modelQuery || categories[request.category] || '기기 미정')}${request.storageGb ? ` · ${esc(request.storageGb)}GB 이상` : ''} · ${request.maxBudgetKrw ? formatPrice(request.maxBudgetKrw) : '예산 미정'}</h3><p>${request.source === 'AGENT' ? 'Agent가 정리한 조건' : '직접 작성한 조건'} · 구해요 ${demand ? demandStatusLabel[demand.status] : '비공개'}</p></div>${icon('chevron', 20)}</button>`; }).join('')}</div></details>` : ""}
+  return `<main class="container form-layout"><div class="form-head"><h1>${d.id ? '저장한 구매 조건 수정' : '새 구매 조건 만들기'}</h1><p>${d.id ? '이 화면에서 저장하면 선택한 조건만 변경됩니다. 다른 기기를 찾으려면 새 구매 조건을 만드세요.' : '조건을 저장해 다시 검색할 수 있어요. 저장한 조건은 비공개예요.'}</p>${d.id ? '<button class="btn btn-outline" data-new-purchase>+ 다른 구매 조건 만들기</button>' : ''}</div>
+    ${state.purchaseRequests.length ? `<details class="fold"><summary>저장한 구매 조건 · ${state.purchaseRequests.length}건</summary><div class="draft-list">${state.purchaseRequests.map(request => { const demand = state.publicDemands.find(item => item.purchaseRequestId === request.id); return `<button data-edit-request="${esc(request.id)}"><div><span class="status-pill draft">${request.status === 'CONFIRMED' ? '검색 조건 확정됨' : '조건 보완 필요'}</span><h3>${esc(request.modelQuery || categories[request.category] || '기기 미정')}${request.storageGb ? ` · ${esc(request.storageGb)}GB 이상` : ''} · ${request.maxBudgetKrw ? formatPrice(request.maxBudgetKrw) : '예산 미정'}</h3><p>${request.source === 'AGENT' ? 'AI가 정리한 조건' : '직접 작성한 조건'} · 구해요 ${demand ? demandStatusLabel[demand.status] : '비공개'}</p></div>${icon('chevron', 20)}</button>`; }).join('')}</div></details>` : ""}
     ${!isDemo ? `<details class="fold" ${state.intentText ? "open" : ""}><summary>문장으로 조건 입력하기</summary><form class="intent-panel" id="intent-form"><label for="intent-text"><strong>찾는 기기를 편하게 말해 주세요</strong><small>스마트폰과 태블릿을 지원해요. 모델 없이 기기 종류와 최대 예산만 입력해도 됩니다.</small></label><div class="intent-entry"><textarea id="intent-text" name="naturalLanguageRequest" rows="2" maxlength="10000" placeholder="원하는 기기와 예산을 입력해 주세요">${esc(state.intentText)}</textarea><button class="btn btn-dark" type="submit">조건 정리하기 ${icon('arrow', 17)}</button></div><div class="intent-examples">${['갤럭시 S23 256GB 이상 48만원 이하 찾아줘', '아이폰15프로 70만원 이하 찾아줘', '태블릿 256GB 이상 36만원 이하 찾아줘'].map(text => `<button type="button" data-example="${esc(text)}">${esc(text.replace(' 찾아줘', ''))}</button>`).join('')}</div><p>예시는 새 조건으로 시작합니다. 직접 입력한 내용은 조건을 정리한 뒤 확인해 주세요.</p></form></details>` : `<div class="result-summary">자연어로 조건을 정리하려면 백엔드 API를 실행해 주세요. 아래 조건은 직접 입력할 수 있습니다.</div>`}
     <div class="purchase-panel"><div class="form-panel"><div class="panel-heading"><div class="step-number">01</div><div><h2>구매 조건 입력</h2><p>기기 종류와 예산만 있어도 시작할 수 있어요.</p></div></div>
-    ${isDemo ? `<button class="sample-link" id="load-agent-request">${icon('spark', 18)} Agent 조건 초안 예시 불러오기 ${icon('arrow', 16)}</button>` : ''}
+    ${isDemo ? `<button class="sample-link" id="load-agent-request">${icon('spark', 18)} AI 조건 초안 예시 불러오기 ${icon('arrow', 16)}</button>` : ''}
     ${state.purchaseDraft ? missingBox(unresolvedFields(d, requestMissing)) : ''}${questionsBox(d.nextQuestions)}
-    <form id="buy-form">${storageOptions}<div class="form-grid">${field('기기 종류 *', 'category', categorySelect(d.category))}${field('최대 예산 *', 'maxBudgetKrw', input('maxBudgetKrw', '예: 1000000', d.maxBudgetKrw, 'number', true), `원 단위 · 1억 원 이하 · <span data-won-preview="maxBudgetKrw">${wonPreview(d.maxBudgetKrw)}</span>`)}</div>
-    <div class="form-grid">${field('원하는 모델 (선택)', 'modelQuery', input('modelQuery', '예: iPad, Galaxy Tab', d.modelQuery), '비워 두면 모든 모델을 검색해요.')}${field('최소 저장 용량 (선택)', 'storageGb', input('storageGb', '예: 128', d.storageGb, 'number'), 'GB 단위 · 1GB 이상의 정수')}</div>
-    <div class="budget-presets" role="group" aria-label="최대 예산 빠른 입력"><span>최대 예산</span>${[30, 50, 70, 100].map(amount => `<button type="button" data-budget="${amount * 10000}">${amount}만 원</button>`).join('')}</div>
-    <fieldset class="condition-field"><legend>원하는 제품 상태</legend><div class="choice-row">${Object.entries(conditions).map(([key, label]) => `<label class="choice"><input type="checkbox" name="conditionPreferences" value="${key}" ${(d.conditionPreferences || []).includes(key) ? 'checked' : ''} /><span>${label}</span></label>`).join('')}</div><small>선택하지 않으면 모든 상태를 포함해요.</small></fieldset>
+    <form id="buy-form">${storageOptions}<div class="form-grid">${field('기기 종류 *', 'category', categorySelect(d.category))}${field('최대 예산 *', 'maxBudgetKrw', input('maxBudgetKrw', '예: 1000000', d.maxBudgetKrw, 'number', true), `<span data-won-preview="maxBudgetKrw">${wonPreview(d.maxBudgetKrw)}</span>`)}</div>
+    <div class="budget-presets" role="group" aria-label="최대 예산 빠른 입력">${[30, 50, 70, 100].map(amount => `<button type="button" data-budget="${amount * 10000}">${amount}만 원</button>`).join('')}</div>
+    <details class="fold extra-filters" ${d.modelQuery || d.storageGb || d.conditionPreferences?.length ? 'open' : ''}><summary>모델 · 용량 · 상태 선택</summary>
+    <div class="form-grid">${field('원하는 모델 (선택)', 'modelQuery', input('modelQuery', '예: iPad, Galaxy Tab', d.modelQuery), '비워 두면 모든 모델을 검색해요.')}${field('최소 저장 용량 (선택)', 'storageGb', input('storageGb', '예: 128', d.storageGb, 'number'), 'GB 단위')}</div>
+    <fieldset class="condition-field"><legend>원하는 제품 상태</legend><div class="choice-row">${Object.entries(conditions).map(([key, label]) => `<label class="choice"><input type="checkbox" name="conditionPreferences" value="${key}" ${(d.conditionPreferences || []).includes(key) ? 'checked' : ''} /><span>${label}</span></label>`).join('')}</div><small>선택하지 않으면 모든 상태를 포함해요.</small></fieldset></details>
     <div class="form-actions"><button type="submit" class="btn btn-outline" name="action" value="save">조건 저장</button><button type="submit" class="btn btn-dark" name="action" value="review">조건 확인하기 ${icon('arrow', 18)}</button></div></form></div>
     </div>
     </main>`;
@@ -240,15 +254,15 @@ function reviewRequest() {
   if (!d) return buy();
   const missing = unresolvedFields(d, requestMissing);
   const demand = state.publicDemands.find(item => item.purchaseRequestId === d.id);
-  return `<main class="container review-page"><button class="back-link" data-nav="buy">← 조건 수정하기</button><div class="review-title"><span class="section-kicker">YOUR SEARCH</span><h1>검색 조건을 확인해 주세요</h1><p>조건을 확정하면 등록된 매물에서 후보를 찾아요.</p></div>
-    <div class="review-grid"><div class="review-card request-review"><div class="review-content"><div class="agent-label">${icon('spark', 16)} ${d.source === 'AGENT' ? 'Agent 조건 초안' : '직접 작성한 조건'}</div><h2>내가 찾는 기기</h2><div class="detail-table"><div><span>기기 종류</span><strong>${categories[d.category] || '확인 필요'}</strong></div><div><span>최대 예산</span><strong>${d.maxBudgetKrw ? formatPrice(d.maxBudgetKrw) : '확인 필요'}</strong></div><div><span>모델</span><strong>${esc(d.modelQuery || (missing.includes('modelQuery') ? '미확정' : '상관없음'))}</strong></div><div><span>최소 용량</span><strong>${d.storageGb ? `${esc(d.storageGb)}GB` : '상관없음'}</strong></div><div><span>제품 상태</span><strong>${d.conditionPreferences?.length ? d.conditionPreferences.map(x => conditions[x]).join(', ') : '상관없음'}</strong></div></div></div></div>
-    <div class="approval-panel"><div class="approval-icon">${icon('search', 27)}</div><h2>${d.status === 'CONFIRMED' ? '조건 확정됨' : '검색 조건 승인'}</h2><p>${d.status === 'CONFIRMED' ? '확정된 조건으로 다시 매물을 검색할 수 있습니다.' : '사이트에서 직접 승인하거나, 권한 있는 Agent에게 대화에서 명시적으로 검색을 요청할 수 있습니다.'}</p>${demand ? `<p>연결된 구해요: <strong>${demandStatusLabel[demand.status]}</strong>. ${['CLOSED', 'EXPIRED'].includes(demand.status) ? '공개 수요는 종료됐지만 비공개 검색 조건은 유지됩니다.' : '공개 상태는 내 구해요에서 관리합니다.'}</p>` : '<p>연결된 공개 구해요는 없습니다.</p>'}${missingBox(missing)}${questionsBox(d.nextQuestions)}<button class="btn btn-dark full" id="search-button" ${requestMissing(d).length ? 'disabled' : ''}>${d.status === 'CONFIRMED' ? '확정된 조건으로 검색하기' : '등록 매물 검색하기'} ${icon('arrow', 18)}</button><button class="btn btn-plain full" data-nav="buy">조건 수정하기</button><button class="btn btn-plain full" data-new-purchase>다른 구매 조건 만들기</button></div></div>${karrotPanel(d)}</main>`;
+  return `<main class="container review-page"><button class="back-link" data-nav="buy">← 조건 수정하기</button><div class="review-title"><h1>검색 조건을 확인해 주세요</h1><p>조건을 확정하면 등록된 매물에서 후보를 찾아요.</p></div>
+    <div class="review-grid"><div class="review-card request-review"><div class="review-content"><div class="agent-label">${icon('spark', 16)} ${d.source === 'AGENT' ? 'AI 조건 초안' : '직접 작성한 조건'}</div><h2>내가 찾는 기기</h2><div class="detail-table"><div><span>기기 종류</span><strong>${categories[d.category] || '확인 필요'}</strong></div><div><span>최대 예산</span><strong>${d.maxBudgetKrw ? formatPrice(d.maxBudgetKrw) : '확인 필요'}</strong></div><div><span>모델</span><strong>${esc(d.modelQuery || (missing.includes('modelQuery') ? '미확정' : '상관없음'))}</strong></div><div><span>최소 용량</span><strong>${d.storageGb ? `${esc(d.storageGb)}GB` : '상관없음'}</strong></div><div><span>제품 상태</span><strong>${d.conditionPreferences?.length ? d.conditionPreferences.map(x => conditions[x]).join(', ') : '상관없음'}</strong></div></div></div></div>
+    <div class="approval-panel"><div class="approval-icon">${icon('search', 27)}</div><h2>${d.status === 'CONFIRMED' ? '조건 확정됨' : '검색 조건 승인'}</h2><p>${d.status === 'CONFIRMED' ? '확정된 조건으로 다시 매물을 검색할 수 있습니다.' : '사이트에서 직접 승인하거나, 권한 있는 AI에게 대화에서 명시적으로 검색을 요청할 수 있습니다.'}</p>${demand ? `<p>연결된 구해요: <strong>${demandStatusLabel[demand.status]}</strong>. ${['CLOSED', 'EXPIRED'].includes(demand.status) ? '공개 수요는 종료됐지만 비공개 검색 조건은 유지됩니다.' : '공개 상태는 내 구해요에서 관리합니다.'}</p>` : '<p>연결된 공개 구해요는 없습니다.</p>'}${missingBox(missing)}${questionsBox(d.nextQuestions)}<button class="btn btn-dark full" id="search-button" ${requestMissing(d).length ? 'disabled' : ''}>${d.status === 'CONFIRMED' ? '확정된 조건으로 검색하기' : '등록 매물 검색하기'} ${icon('arrow', 18)}</button><button class="btn btn-plain full" data-nav="buy">조건 수정하기</button><button class="btn btn-plain full" data-new-purchase>다른 구매 조건 만들기</button></div></div>${karrotPanel(d)}</main>`;
 }
 
 function karrotPanel(request) {
   if (localLab || !request?.category) return '';
   const search = karrotSearchFor(request);
-  return `<section class="karrot-panel"><div><span class="section-kicker">KARROT SEARCH</span><h2>당근에서 실제 판매 매물 찾기</h2><p>정리한 조건으로 당근 중고거래 검색을 엽니다. 우리 서비스의 매칭 결과와는 별개이며, 매물 정보는 당근에서 직접 확인합니다.</p><p class="karrot-filters"><strong>전달 조건</strong> ${esc(search.keyword)} · 디지털기기 · 거래 가능${search.maxBudgetKrw ? ` · ${formatPrice(search.maxBudgetKrw)} 이하` : ''}</p><small>용량·제품 상태·거래 지역은 당근에서 다시 확인해 주세요.</small></div><a class="btn btn-dark" href="${esc(search.url)}" target="_blank" rel="noopener noreferrer">당근 검색 열기 ↗</a></section>`;
+  return `<section class="karrot-panel"><div><h2>당근에서 실제 판매 매물 찾기</h2><p>정리한 조건으로 당근 중고거래 검색을 엽니다. 우리 서비스의 매칭 결과와는 별개이며, 매물 정보는 당근에서 직접 확인합니다.</p><p class="karrot-filters"><strong>전달 조건</strong> ${esc(search.keyword)} · 디지털기기 · 거래 가능${search.maxBudgetKrw ? ` · ${formatPrice(search.maxBudgetKrw)} 이하` : ''}</p><small>용량·제품 상태·거래 지역은 당근에서 다시 확인해 주세요.</small></div><a class="btn btn-dark" href="${esc(search.url)}" target="_blank" rel="noopener noreferrer">당근 검색 열기 ↗</a></section>`;
 }
 
 function results() {
@@ -262,8 +276,8 @@ function results() {
   const linked = state.publicDemands.find(item => item.purchaseRequestId === state.purchaseDraft?.id);
   const matches = state.results.filter(x => x.matchStatus === 'MATCH').sort((a, b) => a.listing.priceKrw - b.listing.priceKrw);
   const needs = state.results.filter(x => x.matchStatus === 'NEEDS_CONFIRMATION');
-  return `<main class="container page-main"><button class="back-link" data-nav="buy">← 조건 다시 설정하기</button><div class="page-intro"><span class="section-kicker">YOUR RESULTS</span><h1>찾으시는 기기, 여기 있어요</h1><p>조건에 맞는 후보 ${matches.length}개${needs.length ? `와 확인이 필요한 후보 ${needs.length}개` : ''}를 찾았습니다.</p></div>
-    <div class="result-summary result-freshness">${icon('shield', 21)} <span>검색 당시 가격·상태 기준입니다. 판매자가 수정할 수 있으니 결정 전에 다시 확인해 주세요. ${localLab ? '거래할 수 없는 가상 매물입니다.' : state.showSamples ? '시연용 매물이 포함되어 있습니다.' : '실제 판매자가 등록한 매물만 검색했습니다.'}</span><button class="btn btn-outline" data-refresh-results>현재 정보로 다시 검색</button></div>${sampleToggle()}
+  return `<main class="container page-main"><button class="back-link" data-nav="buy">← 조건 다시 설정하기</button><div class="page-intro"><h1>찾으시는 기기, 여기 있어요</h1><p>조건에 맞는 후보 ${matches.length}개${needs.length ? `와 확인이 필요한 후보 ${needs.length}개` : ''}를 찾았습니다.</p></div>
+    <div class="result-summary result-freshness">${icon('shield', 21)} <span>검색 당시 가격·상태 기준입니다. 판매자가 수정할 수 있으니 결정 전에 다시 확인해 주세요. ${localLab ? '거래할 수 없는 가상 매물입니다.' : state.showSamples ? '예시 매물이 포함되어 있습니다.' : '실제 판매자가 등록한 매물만 검색했습니다.'}</span><button class="btn btn-outline" data-refresh-results>현재 정보로 다시 검색</button></div>
     <div class="section-heading compact"><div><h2>조건에 맞는 매물 · 낮은 가격순 <span>${matches.length}</span></h2></div></div>
     ${matches.length ? `${group(matches, 'matches')}` : `<div class="empty-state">${icon('search', 28)}<h3>조건에 딱 맞는 매물이 없어요</h3><p>조건을 조정하거나 검토한 조건을 “구해요”로 공개해 판매자의 제안을 받을 수 있어요.</p>${linked ? `<button class="btn btn-outline" data-select-linked>내 구해요 · ${demandStatusLabel[linked.status]}</button>` : !isDemo && state.purchaseDraft?.status === 'CONFIRMED' ? `<button class="btn btn-dark" data-create-demand="${esc(state.purchaseDraft.id)}">구해요 초안 만들기</button>` : ''}</div>`}
     ${needs.length ? `<div class="section-heading compact needs-heading"><div><h2>확인이 필요한 매물 <span>${needs.length}</span></h2><p>정보가 부족해 판매자에게 확인이 필요한 후보예요.</p></div></div>${group(needs, 'needs')}` : ''}${karrotPanel(state.purchaseDraft)}</main>`;
@@ -275,25 +289,36 @@ function detail() {
   const result = state.selectedFrom === 'results' ? state.results.find(x => x.listingId === item.id) : null;
   const staleResult = isSearchResultStale(result, item);
   return `<main class="container detail-page"><button class="back-link" data-back-list data-fallback="${state.results.length ? 'results' : 'browse'}">← 이전 목록으로 돌아가기</button><div class="detail-grid"><div class="detail-visual visual-${item.category.toLowerCase()}">${productArt(item)}</div>
-    <div class="detail-copy"><div class="detail-kicker">${categories[item.category]} <span>·</span> ${esc(item.brand || '')}${localLab ? ' · 로컬 테스트 전용' : item.isExample ? ' · 가상 매물 · 거래 불가' : item.isSample ? ' <span>·</span> 시연용 매물' : item.sellerAttestedAt ? ' <span>·</span> 판매자 자체 확인' : ' <span>·</span> 판매자 등록'}</div><h1>${esc((localLab || item.isExample) && item.model ? item.model + (item.storageGb ? " " + item.storageGb + "GB" : "") : item.title)}</h1><div class="detail-price">${formatPrice(item.priceKrw)}</div><div class="detail-divider"></div>
+    <div class="detail-copy">
+      <div class="detail-kicker">${categories[item.category]} · ${esc(item.brand || '')}${localLab || item.isSample ? ' · 예시 매물 · 거래 불가' : item.sellerAttestedAt ? ' · 판매자 확인' : ' · 판매자 등록'}</div>
+      <h1>${esc((localLab || item.isExample) && item.model ? item.model + (item.storageGb ? ' ' + item.storageGb + 'GB' : '') : item.title)}</h1>
+      <div class="detail-price">${formatPrice(item.priceKrw)}</div><div class="detail-divider"></div>
     ${staleResult ? `<div class="result-detail needs"><strong>${icon('alert', 18)} 검색 뒤 판매 정보가 변경됨</strong><p>현재 표시된 가격·상태를 확인하고 새 정보로 다시 검색해 주세요. 이전의 조건 충족 판정은 적용하지 않습니다.</p><button class="btn btn-outline" data-refresh-results>현재 정보로 다시 검색</button></div>` : result ? `<div class="result-detail ${result.matchStatus === 'MATCH' ? 'matched' : 'needs'}"><strong>${result.matchStatus === 'MATCH' ? `${icon('check', 18)} 조건에 맞는 매물` : `${icon('alert', 18)} 확인이 필요한 매물`}</strong><p>${result.matchedFields?.length ? `충족: ${result.matchedFields.map(labelFor).map(esc).join(', ')}` : ''}</p>${result.missingFields?.length ? `<p>확인 필요: ${result.missingFields.map(labelFor).map(esc).join(', ')}</p>` : ''}</div>` : missingBox(item.missingFields)}
-    <div class="detail-table"><div><span>모델</span><strong>${esc(item.model || '확인 필요')}</strong></div><div><span>저장 용량</span><strong>${item.storageGb ? `${esc(item.storageGb)}GB` : '확인 필요'}</strong></div><div><span>제품 상태</span><strong>${conditions[item.condition] || '확인 필요'}</strong></div><div><span>구성품</span><strong>${esc(item.accessories || '확인 필요')}</strong></div>${!localLab && item.sellerAttestedAt ? `<div><span>판매자 확인일</span><strong>${new Date(item.availabilityCheckedAt).toLocaleDateString('ko-KR')}</strong></div>` : ''}</div>${localLab || item.isExample ? "" : `<div class="detail-note">${icon("shield", 19)} 판매자가 직접 입력한 정보예요. 거래 전 실물과 상태를 확인해 주세요.</div>`}${currentRole() === "buyer" && item.model ? `<button class="btn btn-outline detail-action" data-query="${esc(item.model)}">같은 모델 매물 모두 보기 ${icon('arrow', 17)}</button>` : ''}</div></div>
-    <section class="description-section"><h2>${item.isExample ? '가상 매물 설명' : '판매자의 설명'}</h2><p>${esc(item.description || '설명이 없습니다.')}</p></section></main>`;
+      <div class="detail-table">
+        ${localLab || item.isExample ? '' : `<div><span>모델</span><strong>${esc(item.model || '확인 필요')}</strong></div><div><span>저장 용량</span><strong>${item.storageGb ? esc(item.storageGb) + 'GB' : '확인 필요'}</strong></div>`}
+        <div><span>제품 상태</span><strong>${conditions[item.condition] || '확인 필요'}</strong></div>
+        <div><span>구성품</span><strong>${esc(item.accessories || '확인 필요')}</strong></div>
+        ${!localLab && !item.isSample && item.sellerAttestedAt ? `<div><span>판매자 확인일</span><strong>${new Date(item.availabilityCheckedAt).toLocaleDateString('ko-KR')}</strong></div>` : ''}
+      </div>
+      <section class="item-note"><h2>상태와 구성품</h2><p>${esc(item.description?.replace(/^거래 불가 · 검색 검증용 가상 매물입니다\.\s*/, '') || '설명이 없습니다.')}</p></section>
+      ${specDetails(item, esc)}
+      ${localLab || item.isSample ? '' : '<p class="detail-note">거래 전 실물과 상태를 확인해 주세요.</p>'}
+      ${currentRole() === 'buyer' && item.model ? `<button class="btn btn-outline detail-action" data-query="${esc(item.model)}">같은 모델 매물 모두 보기 ${icon('arrow', 17)}</button>` : ''}
+    </div></div></main>`;
 }
 
 function mine() {
   const accepted = state.connections.filter(item => item.status === 'ACCEPTED' && item.sellerId === state.webSession?.userId);
-  return `<main class="container page-main"><div class="page-intro"><span class="section-kicker">MY LISTINGS</span><h1>내 판매글</h1><p>내가 올린 매물과 저장한 초안을 확인하세요.</p></div>
-    ${localLab ? '' : `<div class="seller-invite"><div><strong>실제 판매할 기기를 가진 분을 초대해 주세요</strong><p>판매자가 본인 계정으로 사진·모델·가격·상태를 등록하고 판매 정보를 직접 확인하면 검색과 Agent 조회에 반영됨.</p></div><button class="btn btn-outline" data-copy-sell-link>등록 안내 링크 복사</button></div>`}
-    <div class="mine-head"><h2>게시된 매물 <span>${state.myListings.length}</span></h2><button class="btn btn-dark" data-new-listing>${icon('plus', 17)} 새 판매글</button></div>
-    ${state.myListings.length ? `<div class="my-list">${state.myListings.map(item => `<div class="my-row"><div class="my-art visual-${item.category.toLowerCase()}">${productArt(item)}</div><div><span class="status-pill ${listingNeedsVerification(item) ? 'draft' : item.status.toLowerCase()}">${item.soldAt ? '판매 완료' : listingNeedsVerification(item) ? '판매 정보 재확인 필요' : item.status === 'ACTIVE' ? item.isSample ? '시연용 · 검색 가능' : '판매자 확인 · 검색 가능' : '비활성'}</span><h3>${esc(item.title)}</h3><p>${formatPrice(item.priceKrw)}</p></div><div class="my-actions"><button class="btn btn-outline" data-detail="${esc(item.id)}">상세 보기</button>${item.status === 'ACTIVE' ? `${!item.isSample ? `<button class="btn btn-dark" data-verify-listing="${esc(item.id)}">${listingNeedsVerification(item) ? '판매 정보 확인' : '판매 가능 재확인'}</button>` : ''}<button class="btn btn-outline" data-revise="${esc(item.id)}">수정 시작</button>${listingNeedsVerification(item) ? '' : `<button class="btn btn-outline" data-find-demand="${esc(item.id)}">맞는 구해요</button>`}<button class="btn btn-plain" data-deactivate="${esc(item.id)}">비활성화</button><button class="btn btn-plain" data-sold="${esc(item.id)}">판매 완료</button>` : item.soldAt ? '' : `<button class="btn btn-outline" data-reactivate="${esc(item.id)}">다시 활성화</button>`}</div></div>`).join('')}</div>` : `<div class="empty-state">${icon('bag', 28)}<h3>아직 게시된 판매글이 없어요</h3><p>기기를 등록해 첫 판매글을 만들어 보세요.</p></div>`}
-    <div class="mine-head draft-head"><h2>수락된 연결 <span>${accepted.length}</span></h2></div>${accepted.length ? `<div class="draft-list">${accepted.map(item => `<div class="demand-row"><div><span class="status-pill active">구매자 수락</span><h3>${esc(item.listingTitle || '내 매물')}</h3><p>연결 수락 후 거래 대화 가능 · 연락처와 결제 정보 공유 금지</p></div><button class="btn btn-outline" data-open-chat="${esc(item.id)}">안전한 대화 열기</button></div>`).join('')}</div>` : `<p class="no-drafts">구매자가 수락한 연결이 없습니다.</p>`}
-    <div class="mine-head draft-head"><h2>저장한 초안 <span>${state.drafts.length}</span></h2></div>${state.drafts.length ? `<div class="draft-list">${state.drafts.map(d => `<button data-edit-draft="${esc(d.id)}"><div><span class="status-pill draft">${d.status === 'READY_FOR_REVIEW' ? 'Agent 초안 검토 필요' : '작성 중 · 보완 필요'}</span><h3>${esc(d.title || d.model || '제목 없는 초안')}</h3><p>${d.source === 'AGENT' ? 'Agent 초안' : '직접 작성'} · ${categories[d.category] || '종류 미정'}</p></div>${icon('chevron', 20)}</button>`).join('')}</div>` : `<p class="no-drafts">저장한 초안이 없습니다.</p>`}</main>`;
+  return `<main class="container page-main"><div class="page-intro"><h1>내 판매글</h1><p>내가 올린 매물과 저장한 초안을 확인하세요.</p></div>
+    <div class="mine-head"><h2>게시된 매물 <span>${state.myListings.length}</span></h2><button class="btn btn-dark" data-new-listing>${icon('plus', 17)} ${state.myListings.length ? '새 판매글' : '첫 판매글 작성'}</button></div>
+    ${state.myListings.length ? `<div class="my-list">${state.myListings.map(item => `<div class="my-row"><div class="my-art visual-${item.category.toLowerCase()}">${productArt(item)}</div><div><span class="status-pill ${listingNeedsVerification(item) ? 'draft' : item.status.toLowerCase()}">${item.soldAt ? '판매 완료' : listingNeedsVerification(item) ? '판매 정보 재확인 필요' : item.status === 'ACTIVE' ? item.isSample ? '예시 · 검색 가능' : '판매자 확인 · 검색 가능' : '비활성'}</span><h3>${esc(item.title)}</h3><p>${formatPrice(item.priceKrw)}</p></div><div class="my-actions"><button class="btn btn-outline" data-detail="${esc(item.id)}">상세 보기</button>${item.status === 'ACTIVE' ? `${!item.isSample ? `<button class="btn btn-dark" data-verify-listing="${esc(item.id)}">${listingNeedsVerification(item) ? '판매 정보 확인' : '판매 가능 재확인'}</button>` : ''}<button class="btn btn-outline" data-revise="${esc(item.id)}">수정 시작</button>${listingNeedsVerification(item) ? '' : `<button class="btn btn-outline" data-find-demand="${esc(item.id)}">맞는 구해요</button>`}<button class="btn btn-plain" data-deactivate="${esc(item.id)}">비활성화</button><button class="btn btn-plain" data-sold="${esc(item.id)}">판매 완료</button>` : item.soldAt ? '' : `<button class="btn btn-outline" data-reactivate="${esc(item.id)}">다시 활성화</button>`}</div></div>`).join('')}</div>` : `<div class="empty-state">${icon('bag', 28)}<h3>아직 게시된 판매글이 없어요</h3><p>기기를 등록해 첫 판매글을 만들어 보세요.</p></div>`}
+    ${accepted.length ? `<div class="mine-head draft-head"><h2>수락된 연결 <span>${accepted.length}</span></h2></div><div class="draft-list">${accepted.map(item => `<div class="demand-row"><div><span class="status-pill active">구매자 수락</span><h3>${esc(item.listingTitle || '내 매물')}</h3><p>연결 수락 후 거래 대화 가능 · 연락처와 결제 정보 공유 금지</p></div><button class="btn btn-outline" data-open-chat="${esc(item.id)}">안전한 대화 열기</button></div>`).join('')}</div>` : ''}
+    ${state.drafts.length ? `<div class="mine-head draft-head"><h2>저장한 초안 <span>${state.drafts.length}</span></h2></div><div class="draft-list">${state.drafts.map(d => `<button data-edit-draft="${esc(d.id)}"><div><span class="status-pill draft">${d.status === 'READY_FOR_REVIEW' ? '검토 대기' : '작성 중 · 보완 필요'}</span><h3>${esc(d.title || d.model || '제목 없는 초안')}</h3><p>${d.source === 'AGENT' ? 'AI 초안' : '직접 작성'} · ${categories[d.category] || '종류 미정'}</p></div>${icon('chevron', 20)}</button>`).join('')}</div>` : ''}</main>`;
 }
 
 function sellerOpportunities() {
   const active = state.myListings.filter(item => item.status === 'ACTIVE');
-  return `<main class="container page-main"><div class="page-intro"><span class="section-kicker">SELLER MATCHES</span><h1>내 매물에 맞는 구해요</h1><p>공개 구해요는 판매자가 등록하고 확인한 매물에 맞춰 표시됩니다. 매물을 선택하면 맞는 구매 수요를 확인할 수 있어요.</p></div>
+  return `<main class="container page-main"><div class="page-intro"><h1>내 매물에 맞는 구해요</h1><p>공개 구해요는 판매자가 등록하고 확인한 매물에 맞춰 표시됩니다. 매물을 선택하면 맞는 구매 수요를 확인할 수 있어요.</p></div>
     ${active.length ? `<div class="my-list">${active.map(item => `<div class="my-row"><div class="my-art visual-${item.category.toLowerCase()}">${productArt(item)}</div><div><span class="status-pill ${listingNeedsVerification(item) ? 'draft' : 'active'}">${listingNeedsVerification(item) ? '판매 정보 확인 필요' : '판매 중'}</span><h3>${esc(item.title)}</h3><p>${formatPrice(item.priceKrw)}</p></div><div class="my-actions">${listingNeedsVerification(item) ? `<button class="btn btn-outline" data-verify-listing="${esc(item.id)}">판매 정보 확인</button>` : `<button class="btn btn-dark" data-find-demand="${esc(item.id)}">맞는 구해요 보기</button>`}</div></div>`).join('')}</div>` : `<div class="empty-state"><h3>먼저 판매글을 등록해 주세요</h3><p>사진과 상태를 확인해 매물을 게시하면 맞는 공개 구해요를 볼 수 있어요.</p><button class="btn btn-dark" data-new-listing>판매글 작성</button></div>`}</main>`;
 }
 
@@ -301,7 +326,7 @@ function verifyListingPage() {
   const item = state.verificationListing;
   if (!item) return mine();
   return `<main class="container page-main verify-page"><button class="back-link" data-nav="mine">← 내 판매글로 돌아가기</button>
-    <div class="page-intro"><span class="section-kicker">SELLER CHECK</span><h1>판매 정보를 직접 확인해 주세요</h1><p>판매자가 확인한 내용과 날짜를 기록함. 플랫폼이 실물이나 사진의 진위를 독립적으로 보증하는 절차는 아님.</p></div>
+    <div class="page-intro"><h1>판매 정보를 직접 확인해 주세요</h1><p>판매자가 확인한 내용과 날짜를 기록함. 플랫폼이 실물이나 사진의 진위를 독립적으로 보증하는 절차는 아님.</p></div>
     <div class="review-grid"><div class="review-card"><div class="review-visual visual-${item.category.toLowerCase()}">${productArt(item)}</div><div class="review-content"><h2>${esc(item.title)}</h2><strong class="review-price">${formatPrice(item.priceKrw)}</strong>
     <div class="detail-table"><div><span>모델</span><strong>${esc(item.model)}</strong></div><div><span>용량</span><strong>${item.storageGb ? `${item.storageGb}GB` : '미입력'}</strong></div><div><span>상태</span><strong>${conditions[item.condition] || '미입력'}</strong></div><div><span>마지막 판매 가능 확인</span><strong>${item.availabilityCheckedAt ? new Date(item.availabilityCheckedAt).toLocaleDateString('ko-KR') : '아직 없음'}</strong></div></div>
     <p class="verification-hint">본인이 촬영한 실제 기기 사진, 제품 상태, 용량, 10자 이상의 설명이 있어야 확인할 수 있음. 바뀐 정보는 먼저 판매글 수정에서 고쳐 주세요. 7일마다 판매 가능 여부를 다시 확인해야 검색에 노출됨.</p></div></div>
@@ -319,7 +344,7 @@ const notificationLabel = { NEW_MATCH: '새 매칭 후보가 생겼어요', CONN
   CONNECTION_ACCEPTED: '연결 요청이 수락됐어요', CONNECTION_DECLINED: '연결 요청이 거절됐어요' };
 
 function demandPage() {
-  if (isDemo) return `<main class="container page-main"><div class="page-intro"><span class="section-kicker">PUBLIC DEMAND</span><h1>구해요·알림</h1><p>공개 수요와 연결 요청은 백엔드를 실행한 뒤 이용할 수 있어요.</p></div></main>`;
+  if (isDemo) return `<main class="container page-main"><div class="page-intro"><h1>구해요·알림</h1><p>공개 수요와 연결 요청은 백엔드를 실행한 뒤 이용할 수 있어요.</p></div></main>`;
   const current = state.publicDemands.find(item => item.id === state.selectedDemand?.id);
   const selected = current && current.id === state.demandFormDraft?.id && current.status === state.demandFormDraft.status
     ? state.demandFormDraft : current;
@@ -330,11 +355,16 @@ function demandPage() {
   };
   const available = state.purchaseRequests.filter(item => item.status === 'CONFIRMED' && !state.publicDemands.some(d => d.purchaseRequestId === item.id));
   const connections = state.connections;
-  return `<main class="container page-main"><div class="page-intro"><span class="section-kicker">PUBLIC DEMAND</span><h1>구해요·알림</h1><p>구매 조건은 기본적으로 비공개예요. 공개할 내용은 내가 검토하고 직접 승인합니다.</p></div>
+  if (!available.length && !selected && !state.publicDemands.length && !connections.length && !state.notifications.length) {
+    return `<main class="container page-main"><div class="page-intro"><h1>구해요·알림</h1></div>
+      <div class="empty-state"><h2>어떤 기기를 찾고 계세요?</h2><p>원하는 조건을 공개하면 판매자가 제안할 수 있어요. 공개 전까지는 나만 볼 수 있어요.</p>
+      <button class="btn btn-dark" data-new-purchase>구매 조건 만들기</button></div></main>`;
+  }
+  return `<main class="container page-main"><div class="page-intro"><h1>구해요·알림</h1><p>구매 조건은 기본적으로 비공개예요. 공개할 내용은 내가 검토하고 직접 승인합니다.</p></div>
     <div class="result-summary">${icon('shield', 20)} <span>연락처와 정확한 주소는 공개 내용에 적지 마세요. 판매자의 연결 요청도 직접 수락해야 합니다.</span></div>
     ${selected ? `<section class="demand-editor"><div class="mine-head"><h2>공개 내용 확인 · ${demandStatusLabel[selected.status]}</h2></div>${closed ? '<p class="no-drafts">종료된 구해요는 수정할 수 없습니다. 연결된 비공개 구매 조건은 계속 검색할 수 있습니다.</p>' : ''}<form id="demand-form"><fieldset class="demand-fields" ${closed ? 'disabled' : ''}>${storageOptions}<div class="form-grid">${field('공개 제목 *', 'title', input('title', '예: iPad Air 구해요', selected.title, 'text', true))}${field('최대 예산 *', 'maxBudgetKrw', input('maxBudgetKrw', '예: 600000', selected.maxBudgetKrw, 'number', true))}</div><div class="form-grid">${field('최소 예산', 'minBudgetKrw', input('minBudgetKrw', '선택', selected.minBudgetKrw, 'number'))}${field('원하는 모델', 'modelQuery', input('modelQuery', '선택', selected.modelQuery))}</div><div class="form-grid">${field('최소 용량', 'storageGb', input('storageGb', '선택', selected.storageGb, 'number'))}${field('공개 종료일', 'expiresAt', input('expiresAt', '', selected.expiresAt?.slice(0, 10), 'date'))}</div>${field('공개 설명', 'description', `<textarea name="description" rows="3" placeholder="공개해도 되는 내용만 적어 주세요">${esc(selected.description)}</textarea>`)}<fieldset class="condition-field"><legend>허용하는 제품 상태</legend><div class="choice-row">${Object.entries(conditions).map(([key, label]) => `<label class="choice"><input type="checkbox" name="conditionPreferences" value="${key}" ${(selected.conditionPreferences || []).includes(key) ? 'checked' : ''} /><span>${label}</span></label>`).join('')}</div></fieldset></fieldset><div class="form-actions" ${closed ? 'hidden' : ''}><button class="btn btn-outline" type="submit" value="save">내용 저장</button>${selected.status === 'DRAFT' ? `<button class="btn btn-dark" type="submit" value="publish">검토하고 공개하기</button>` : ''}</div></form></section>` : ''}
     <div class="mine-head"><h2>새 구해요</h2><button class="btn btn-outline" data-new-purchase>새 구매 조건 만들기</button></div>
-    ${available.length ? `<details class="fold"><summary>확정한 조건에서 선택 · ${available.length}건</summary><div class="draft-list">${available.map(item => `<button data-create-demand="${esc(item.id)}"><div><h3>${categories[item.category]} · ${item.modelQuery ? esc(item.modelQuery) : '모델 무관'}</h3><p>최대 ${formatPrice(item.maxBudgetKrw)} · ${item.storageGb ? item.storageGb + 'GB 이상 · ' : ''}비공개 초안 만들기</p></div>${icon('plus', 20)}</button>`).join('')}</div></details>` : `<p class="no-drafts">새로 공개할 확정 구매 조건이 없습니다. 맞춤 검색에서 조건을 확정해 주세요.</p>`}
+    ${available.length ? `<details class="fold"><summary>확정한 조건에서 선택 · ${available.length}건</summary><div class="draft-list">${available.map(item => `<button data-create-demand="${esc(item.id)}"><div><h3>${categories[item.category]} · ${item.modelQuery ? esc(item.modelQuery) : '모델 무관'}</h3><p>최대 ${formatPrice(item.maxBudgetKrw)} · ${item.storageGb ? item.storageGb + 'GB 이상 · ' : ''}비공개 초안 만들기</p></div>${icon('plus', 20)}</button>`).join('')}</div></details>` : `<p class="no-drafts">새로 공개할 확정 구매 조건이 없습니다. 구매 조건에서 조건을 확정해 주세요.</p>`}
     <div class="mine-head draft-head"><h2>내 구해요 <span>${state.publicDemands.length}</span></h2></div>
     ${state.publicDemands.length ? `<div class="draft-list">${state.publicDemands.map(d => `<div class="demand-row"><div><span class="status-pill ${d.status === 'ACTIVE' ? 'active' : 'draft'}">${demandStatusLabel[d.status]}</span><h3>${esc(d.title)}</h3><p>${categories[d.category]} · ${d.modelQuery ? esc(d.modelQuery) : '모델 무관'} · 최대 ${formatPrice(d.maxBudgetKrw)}</p></div><div class="demand-actions"><button class="btn btn-outline" data-select-demand="${esc(d.id)}">${['CLOSED', 'EXPIRED'].includes(d.status) ? '내용 확인' : '내용 확인·수정'}</button>${d.status === 'ACTIVE' ? `<button class="btn btn-plain" data-demand-action="pause" data-demand-id="${esc(d.id)}">일시정지</button>` : ''}${d.status === 'PAUSED' ? `<button class="btn btn-outline" data-demand-action="resume" data-demand-id="${esc(d.id)}">다시 공개</button>` : ''}${['ACTIVE', 'PAUSED'].includes(d.status) ? `<button class="btn btn-plain" data-demand-action="close" data-demand-id="${esc(d.id)}">종료</button>` : ''}</div></div>`).join('')}</div>` : `<p class="no-drafts">아직 공개 수요 초안이 없습니다.</p>`}
     <div class="mine-head draft-head"><h2>연결 요청·내역 <span>${connections.length}</span></h2></div>${connections.length ? `<div class="draft-list">${connections.map(item => `<div class="demand-row"><div><span class="status-pill ${item.status === 'ACCEPTED' ? 'active' : 'draft'}">${connectionStatusLabel[item.status]}</span><h3>${esc(state.publicDemands.find(d => d.id === item.publicDemandId)?.title || '공개 수요')}</h3><p>매물: ${esc(item.listingTitle || state.catalog.listings.find(listing => listing.id === item.listingId)?.title || item.listingId.slice(-12))}</p></div>${item.buyerId && item.status === 'PENDING' ? `<div class="demand-actions"><button class="btn btn-dark" data-connection-action="accept" data-connection-id="${esc(item.id)}">수락</button><button class="btn btn-outline" data-connection-action="decline" data-connection-id="${esc(item.id)}">거절</button></div>` : item.status === 'ACCEPTED' ? `<button class="btn btn-outline" data-open-chat="${esc(item.id)}">안전한 대화 열기</button>` : ''}</div>`).join('')}</div>` : `<p class="no-drafts">연결 내역이 없습니다.</p>`}
@@ -344,7 +374,7 @@ function demandPage() {
 function sellerDemandPage() {
   const listing = state.matchingListing;
   if (!listing) return mine();
-  return `<main class="container page-main"><button class="back-link" data-nav="mine">← 내 판매글</button><div class="page-intro"><span class="section-kicker">REVERSE MATCH</span><h1>내 매물과 맞는 구해요</h1><p>${esc(listing.title)}에 맞는 공개 구매 수요입니다.</p></div>
+  return `<main class="container page-main"><button class="back-link" data-nav="mine">← 내 판매글</button><div class="page-intro"><h1>내 매물과 맞는 구해요</h1><p>${esc(listing.title)}에 맞는 공개 구매 수요입니다.</p></div>
     ${state.sellerMatches.length ? `<div class="demand-grid">${state.sellerMatches.map(item => {
       const d = item.demand;
       const requested = state.connections.find(c => c.publicDemandId === d.id && c.listingId === listing.id);
@@ -356,7 +386,7 @@ function chatPage() {
   const connection = state.chatConnection;
   if (!connection) return currentRole() === 'seller' ? mine() : demandPage();
   return `<main class="container page-main chat-page"><button class="back-link" data-nav="${currentRole() === 'seller' ? 'mine' : 'demand'}">← 연결 내역으로 돌아가기</button>
-    <div class="page-intro"><span class="section-kicker">ACCEPTED CONNECTION</span><h1>연결된 상대와 대화</h1><p>${esc(connection.listingTitle || '매물')} · 구매자가 연결을 수락한 뒤에만 대화할 수 있음.</p></div>
+    <div class="page-intro"><h1>연결된 상대와 대화</h1><p>${esc(connection.listingTitle || '매물')} · 구매자가 연결을 수락한 뒤에만 대화할 수 있음.</p></div>
     <div class="result-summary">${icon('shield', 20)} <span>공공장소에서의 확인 일정만 조율하세요. 전화번호·이메일·외부 링크·계좌번호는 전송할 수 없음. 정확한 주소나 선입금도 요청하지 마세요. 대화는 30일 뒤 서비스 목록에서 삭제됨. 운영 백업에는 더 오래 남을 수 있음. 이 서비스는 결제를 처리하지 않음.</span></div>
     <div class="chat-thread" aria-label="거래 대화">${state.chatMessages.length ? state.chatMessages.map(message => `<div class="chat-message ${message.fromMe ? 'mine' : ''}"><strong>${message.fromMe ? '나' : '상대방'}</strong><p>${esc(message.body)}</p><small>${new Date(message.createdAt).toLocaleString('ko-KR')}</small></div>`).join('') : '<p class="no-drafts">아직 대화가 없음. 기기 상태 확인이나 공공장소 만남 일정을 이야기해 보세요.</p>'}</div>
     <form id="chat-form" class="chat-form"><label class="field"><span class="field-label">메시지 · 최대 500자</span><textarea name="message" maxlength="500" rows="3" required placeholder="예: 토요일 오후 공공장소에서 기기 상태를 확인할 수 있나요?"></textarea></label><button class="btn btn-dark" type="submit">메시지 보내기</button></form></main>`;
@@ -364,20 +394,23 @@ function chatPage() {
 
 function agentPage() {
   const tokens = state.tokens.filter(token => !token.revokedAt);
-  if (isDemo) return `<main class="container page-main"><div class="page-intro"><h1>Agent 연결</h1><p>외부 Agent 연결은 백엔드를 실행한 뒤 이용할 수 있어요.</p></div></main>`;
+  if (isDemo) return `<main class="container page-main"><div class="page-intro"><h1>AI 연결</h1><p>외부 AI 연결은 백엔드를 실행한 뒤 이용할 수 있어요.</p></div></main>`;
   const seller = currentRole() === 'seller';
   const cursorConfig = JSON.stringify({ mcpServers: { 'agent-market': { url: mcpUrl(),
     headers: { Authorization: 'Bearer <발급받은 토큰>' } } } }, null, 2);
-  return `<main class="container page-main agent-connect-page"><div class="page-intro"><h1>AI 연결</h1><p>${seller ? "AI가 작성한 판매 초안은 확인 후 직접 게시해 주세요." : "매물을 찾으려면 조회 권한으로 연결하세요. 구해요 공개는 직접 결정해요."}</p></div>
+  return `<main class="container page-main agent-connect-page"><div class="page-intro">
+    <h1>${seller ? 'AI로 판매글 준비하기' : 'AI로 매물 비교하기'}</h1>
+    <p>${seller ? '판매글 초안 작성 권한을 추가하세요. 게시 전 직접 확인할 수 있어요.' : '검색과 비교는 조회 권한만으로 충분해요.'}</p></div>
 
-    <section class="agent-endpoint"><div><span class="section-kicker">MCP SERVER</span><h2>연결 주소</h2><p>외부 Agent 앱의 원격 MCP 서버 설정에 입력하세요.</p></div><code>${esc(mcpUrl())}</code><button class="btn btn-outline" id="copy-mcp-url">주소 복사</button></section>
-    <div class="result-summary">${icon('shield', 20)} <span>토큰은 발급 직후 한 번만 표시됩니다. 믿을 수 있는 개인 Agent 설정에만 입력하고, 필요 없으면 아래에서 폐기하세요.</span></div>
-    <section class="demand-editor"><div class="mine-head"><h2>새 Agent 토큰 발급</h2></div><form id="token-form"><div class="form-grid">${field('토큰 이름 *', 'name', input('name', '예: 내 Claude Agent', '', 'text', true))}${field('유효 기간', 'expiresInDays', `<select name="expiresInDays"><option value="1">1일</option><option value="7">7일</option><option value="30" selected>30일</option><option value="90">90일</option></select>`)}</div><fieldset class="condition-field"><legend>사용 권한</legend><div class="choice-row"><label class="choice"><input type="checkbox" value="read" checked disabled /><span>매물·공개 구해요·내 데이터 조회</span></label><label class="choice"><input type="checkbox" name="scopes" value="listing:write" ${seller ? 'checked' : ''} /><span>판매 초안 작성</span></label><label class="choice"><input type="checkbox" name="scopes" value="purchase:write" /><span>구매·구해요 초안 작성</span></label><label class="choice"><input type="checkbox" name="scopes" value="purchase:confirm" /><span>대화에서 요청한 구매 조건 확정</span></label><label class="choice"><input type="checkbox" name="scopes" value="search" /><span>확정 조건 검색</span></label></div><small>${seller ? '판매 초안 작성만 필요하면 다른 쓰기·검색 권한을 선택하지 않아도 됩니다. 게시와 판매 가능 확인은 사이트에서 직접 합니다.' : '매물을 찾기만 할 때는 조회 권한만 있으면 돼요. 조건을 저장하고 검색하려면 구매 초안 작성, 조건 확정, 확정 조건 검색을 추가하세요.'}</small></fieldset><div class="form-actions"><button class="btn btn-dark" type="submit">토큰 발급하기</button></div></form>
+    <section class="agent-endpoint"><div><h2>연결 주소</h2><p>사용하는 AI 앱의 MCP 설정에 붙여 넣으세요.</p></div><code>${esc(mcpUrl())}</code><button class="btn btn-outline" id="copy-mcp-url">주소 복사</button></section>
+    <div class="result-summary">${icon('shield', 20)} <span>토큰은 발급 직후 한 번만 표시됩니다. 믿을 수 있는 개인 AI 설정에만 입력하고, 필요 없으면 아래에서 폐기하세요.</span></div>
+    <section class="demand-editor"><div class="mine-head"><h2>연결 토큰 만들기</h2></div><form id="token-form"><div class="form-grid">${field('토큰 이름 *', 'name', input('name', '예: 내 노트북', '', 'text', true))}${field('유효 기간', 'expiresInDays', `<select name="expiresInDays"><option value="1">1일</option><option value="7">7일</option><option value="30" selected>30일</option><option value="90">90일</option></select>`)}</div><p class="base-permission">기본 권한 · 매물, 공개 구해요, 내 데이터 조회</p><details class="fold extra-access"><summary>추가 권한 선택</summary><fieldset class="condition-field"><legend>추가 권한</legend><div class="choice-row"><label class="choice"><input type="checkbox" name="scopes" value="listing:write" /><span>판매 초안 작성</span></label><label class="choice"><input type="checkbox" name="scopes" value="purchase:write" /><span>구매·구해요 초안 작성</span></label><label class="choice"><input type="checkbox" name="scopes" value="purchase:confirm" /><span>대화에서 요청한 구매 조건 확정</span></label><label class="choice"><input type="checkbox" name="scopes" value="search" /><span>확정 조건 검색</span></label></div><small>${seller ? '판매 초안 작성만 필요하면 다른 쓰기·검색 권한을 선택하지 않아도 됩니다. 게시와 판매 가능 확인은 사이트에서 직접 합니다.' : '매물을 찾기만 할 때는 조회 권한만 있으면 돼요. 조건을 저장하고 검색하려면 구매 초안 작성, 조건 확정, 확정 조건 검색을 추가하세요.'}</small></fieldset></details><div class="form-actions"><button class="btn btn-dark" type="submit">토큰 발급하기</button></div></form>
     ${state.issuedToken ? `<div class="token-reveal" role="status"><strong>지금 한 번만 복사해 주세요</strong><code>${esc(state.issuedToken)}</code><button class="btn btn-outline" id="copy-token">토큰 복사</button></div>` : ''}</section>
-    <details class="fold agent-guide"><summary>Codex에서 연결하기</summary><p>${seller ? '판매글 초안 작성 권한으로' : '조회 권한으로'} 토큰을 발급하세요. Codex를 실행하는 환경의 <code>AGENT_MARKET_TOKEN</code> 변수에 토큰을 저장하고 아래 명령을 실행하세요. 토큰은 대화창에 붙여넣지 마세요.</p><pre><code>codex mcp add agent_market --url ${esc(mcpUrl())} --bearer-token-env-var AGENT_MARKET_TOKEN</code></pre>${seller ? '<p>새 대화에서 소유한 기기의 판매글 초안을 요청하고 웹에서 확인하세요.</p>' : '<p>새 대화에서 “Agent Market에서 갤럭시 S23 256GB 이상 48만 원 이하 찾아줘”라고 요청하세요. 연결 없이 시험하려면 <button type="button" class="btn btn-outline" data-new-purchase>웹에서 조건 입력</button></p>'}</details>
+    ${seller ? '' : `<p class="connect-example">연결 후 이렇게 물어보세요. “첫 화면의 예시 매물 중 박스가 있는 S23을 비교해 줘.”</p>`}
+    <details class="fold agent-guide"><summary>Codex에서 연결하기</summary><p>${seller ? '판매글 초안 작성 권한으로' : '조회 권한으로'} 토큰을 발급하세요. Codex를 실행하는 환경의 <code>AGENT_MARKET_TOKEN</code> 변수에 토큰을 저장하고 아래 명령을 실행하세요. 토큰은 대화창에 붙여넣지 마세요.</p><pre><code>codex mcp add agent_market --url ${esc(mcpUrl())} --bearer-token-env-var AGENT_MARKET_TOKEN</code></pre>${seller ? '<p>새 대화에서 소유한 기기의 판매글 초안을 요청하고 웹에서 확인하세요.</p>' : '<p>새 대화에서 “판매 중인 갤럭시 S23 중 48만 원 이하를 찾아줘”라고 요청하세요. 웹에서 직접 찾으려면 <button type="button" class="btn btn-outline" data-new-purchase>웹에서 조건 입력</button></p>'}</details>
     ${localLab ? '' : `<details class="fold agent-guide"><summary>Claude에서 연결하기</summary><ol><li>Claude 앱의 <strong>설정 → 커넥터 → 추가 → 사용자 지정 커넥터 추가</strong>로 이동합니다. 영문 화면에서는 <strong>Customize → Connectors → + Add → Add custom connector</strong>입니다.</li><li>서버 주소에 <code>${esc(mcpUrl())}</code>를 입력합니다.</li><li>인증은 <strong>로그인 없음(No sign in)</strong>으로 정하고, 요청 헤더에 <code>authorization</code> = <code>Bearer &lt;발급받은 토큰&gt;</code>을 넣습니다.</li><li>대화창의 <strong>+ → 커넥터(Connectors)</strong>에서 연결을 켭니다.</li></ol><p>Claude의 원격 연결은 Anthropic 서버에서 이 주소로 접속하고 토큰을 암호화해 저장합니다. 개인용 토큰에 필요한 권한만 부여하세요. <a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp" target="_blank" rel="noopener noreferrer">Claude 공식 연결 안내 ↗</a></p></details>`}
-    <details class="fold agent-guide"><summary>Cursor에서 사용하는 예</summary><p>Cursor의 개인 설정 파일 <code>~/.cursor/mcp.json</code>에 아래 내용을 넣고, <code>&lt;발급받은 토큰&gt;</code>을 방금 복사한 값으로 바꿉니다. 설정 파일은 공유 저장소에 올리지 마세요. <a href="https://cursor.com/docs/mcp" target="_blank" rel="noopener noreferrer">Cursor 설정 안내 ↗</a></p><pre><code>${esc(cursorConfig)}</code></pre><p>외부 Agent 대화에서 “시연용 매물도 포함해서 Galaxy S23 256GB, 상태 좋음, 48만 원 이하를 찾아줘”처럼 요청할 수 있습니다. 초안 작성·조건 확정·검색 권한이 있으면 Agent가 조건을 저장하고 매칭 결과까지 보여줍니다. 판매글 게시·구해요 공개·연결 요청·수락은 이 사이트에서 직접 진행합니다.</p></details>
-    <div class="mine-head draft-head"><h2>연결 토큰 <span>${tokens.length}</span></h2></div>${tokens.length ? `<div class="draft-list">${tokens.map(token => `<div class="demand-row"><div><span class="status-pill ${token.revokedAt ? 'draft' : 'active'}">${token.revokedAt ? '폐기됨' : token.expiresAt && Date.parse(token.expiresAt) <= Date.now() ? '만료됨' : token.lastUsedAt ? '접속 기록 있음' : '발급됨'}</span><h3>${esc(token.name)}</h3><p>${esc(token.tokenPrefix)}… · ${token.scopes.map(esc).join(', ')} · 만료 ${token.expiresAt ? new Date(token.expiresAt).toLocaleDateString('ko-KR') : '없음'}${token.lastUsedAt ? ` · 마지막 접속 ${new Date(token.lastUsedAt).toLocaleString('ko-KR')}` : ' · 아직 접속 기록 없음'}</p></div>${token.revokedAt ? '' : `<button class="btn btn-outline" data-revoke-token="${esc(token.id)}">폐기</button>`}</div>`).join('')}</div>` : `<p class="no-drafts">사용 중인 토큰이 없습니다.</p>`}</main>`;
+    <details class="fold agent-guide"><summary>Cursor에서 사용하는 예</summary><p>Cursor의 개인 설정 파일 <code>~/.cursor/mcp.json</code>에 아래 내용을 넣고, <code>&lt;발급받은 토큰&gt;</code>을 방금 복사한 값으로 바꿉니다. 설정 파일은 공유 저장소에 올리지 마세요. <a href="https://cursor.com/docs/mcp" target="_blank" rel="noopener noreferrer">Cursor 설정 안내 ↗</a></p><pre><code>${esc(cursorConfig)}</code></pre></details>
+    <div class="mine-head draft-head"><h2>연결 토큰 <span>${tokens.length}</span></h2></div>${tokens.length ? `<div class="draft-list">${tokens.map(token => `<div class="demand-row"><div><span class="status-pill ${token.revokedAt ? 'draft' : 'active'}">${token.revokedAt ? '폐기됨' : token.expiresAt && Date.parse(token.expiresAt) <= Date.now() ? '만료됨' : token.lastUsedAt ? '접속 기록 있음' : '발급됨'}</span><h3>${esc(token.name)}</h3><p>${esc(token.tokenPrefix)}… · ${token.scopes.map(s => esc(({read:'조회','listing:write':'판매 초안','purchase:write':'구매 초안','purchase:confirm':'조건 확정',search:'검색'})[s] || s)).join(', ')} · 만료 ${token.expiresAt ? new Date(token.expiresAt).toLocaleDateString('ko-KR') : '없음'}${token.lastUsedAt ? ` · 마지막 접속 ${new Date(token.lastUsedAt).toLocaleString('ko-KR')}` : ' · 아직 접속 기록 없음'}</p></div>${token.revokedAt ? '' : `<button class="btn btn-outline" data-revoke-token="${esc(token.id)}">폐기</button>`}</div>`).join('')}</div>` : `<p class="no-drafts">사용 중인 토큰이 없습니다.</p>`}</main>`;
 }
 
 function render() {
@@ -434,18 +467,6 @@ function captureForms() {
 function attach() {
   root.querySelector('[data-dismiss-toast]')?.addEventListener('click', () => dismissToast());
   root.querySelector('[data-logout]')?.addEventListener('click', async () => { try { await api.logout(); location.assign('/login'); } catch (error) { showError(error); } });
-  root.querySelector('#include-samples')?.addEventListener('change', async event => {
-    const previous = state.showSamples;
-    state.showSamples = event.currentTarget.checked;
-    if (state.showSamples) state.examplesOnly = false;
-    try {
-      await refresh();
-      if (state.page === 'results' && state.purchaseDraft?.status === 'CONFIRMED') {
-        state.results = await api.search(state.purchaseDraft.id, state.showSamples);
-      }
-      render();
-    } catch (error) { state.showSamples = previous; showError(error); }
-  });
   root.querySelector('[data-refresh-results]')?.addEventListener('click', async () => {
     if (state.purchaseDraft?.status !== 'CONFIRMED') return;
     try {
@@ -455,21 +476,16 @@ function attach() {
       state.notice = '현재 판매 정보로 다시 검색했습니다.'; render();
     } catch (error) { showError(error); }
   });
-  root.querySelector('[data-copy-sell-link]')?.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(new URL('/sell', location.origin).href); state.notice = '판매자 등록 안내 링크를 복사했습니다.'; render(); }
-    catch { showError(new Error('링크 복사에 실패했습니다. 주소창에서 /sell 주소를 복사해 주세요.')); }
-  });
   root.querySelector('[data-remove-photo]')?.addEventListener('click', () => {
     captureForms(); state.listingDraft = { ...(state.listingDraft || {}), images: [] }; render();
   });
   root.querySelector('#listing-advice-button')?.addEventListener('click', async () => {
     const form = root.querySelector('#sell-form'); const data = getForm(form);
     try {
-      state.adviceIncludeSamples = root.querySelector('#advice-include-samples')?.checked || false;
       state.listingAdvice = await api.listingAdvice({ category: data.category, model: data.model,
         storageGb: data.storageGb, condition: data.condition, priceKrw: data.priceKrw,
         hasPhoto: Boolean(form.elements.photo.files?.length || state.listingDraft?.images?.length),
-        hasDescription: Boolean(data.description?.trim()), hasBatteryDetails: /배터리|battery/i.test(data.description || '') }, state.adviceIncludeSamples);
+        hasDescription: Boolean(data.description?.trim()), hasBatteryDetails: /배터리|battery/i.test(data.description || '') }, false);
       const photo = form.elements.photo.files?.[0];
       if (photo) state.listingDraft = { ...(state.listingDraft || {}), images: [await prepareListingPhoto(photo)] };
       captureForms(); render(); root.querySelector('.advice-box')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -481,7 +497,7 @@ function attach() {
   });
   root.querySelectorAll('[data-switch-account]').forEach(button => button.addEventListener('click', async () => {
     if (button.dataset.switchAccount === currentRole()) return;
-    state.browseOptions = initialBrowse;
+    state.browseOptions = startBrowse();
     try { captureForms(); state.accountDrafts[currentRole()] = { listingDraft: state.listingDraft, purchaseDraft: state.purchaseDraft,
         intentText: state.intentText, demandFormDraft: state.demandFormDraft };
       if (state.demoAuth) switchDemoAccount(button.dataset.switchAccount);
@@ -498,24 +514,19 @@ function attach() {
     const target = button.dataset.nav;
     if (target === 'home' && currentRole() === 'buyer') {
       if (state.page !== 'browse' && state.page !== 'home') navigate('home');
-      lookup(initialBrowse);
+      lookup(startBrowse());
     } else navigate(target); }));
   root.querySelectorAll('[data-back-list]').forEach(button => button.addEventListener('click', () => {
-    if (history.state?.page === 'detail' && history.length > 1) history.back();
-    else navigate(button.dataset.fallback || 'browse');
+    if (history.state?.fromList) history.back();
+    else navigate('browse');
   }));
   root.querySelectorAll('[data-new-listing]').forEach(button => button.addEventListener('click', () => {
-    captureForms(); state.listingAdvice = null; state.adviceIncludeSamples = false;
+    captureForms(); state.listingAdvice = null;
     navigate('sell', { listingDraft: null });
   }));
   root.querySelectorAll('[data-new-purchase]').forEach(button => button.addEventListener('click', () => {
     captureForms(); navigate('buy', { purchaseDraft: null, intentText: '', results: [] });
   }));
-  root.querySelector('[data-show-samples]')?.addEventListener('click', async () => {
-    state.showSamples = true;
-    state.examplesOnly = false;
-    try { await refresh(); render(); } catch (error) { state.showSamples = false; showError(error); }
-  });
   root.querySelectorAll('[data-title-count]').forEach(counter => {
     const title = counter.closest('.field')?.querySelector('input[name="title"]');
     title?.addEventListener('input', () => { counter.textContent = String(title.value.length); });
@@ -707,7 +718,7 @@ function attach() {
     catch { showError(new Error('복사할 수 없습니다. 토큰을 직접 선택해 복사해 주세요.')); }
   });
   root.querySelectorAll('[data-revoke-token]').forEach(button => button.addEventListener('click', async () => {
-    if (!confirm('이 토큰을 폐기할까요? 연결된 Agent는 즉시 사용할 수 없게 됩니다.')) return;
+    if (!confirm('이 토큰을 폐기할까요? 연결된 AI는 즉시 사용할 수 없게 됩니다.')) return;
     try { await api.revokeAgentToken(button.dataset.revokeToken); state.issuedToken = null; await refresh(); state.notice = '토큰을 폐기했습니다.'; render(); }
     catch (error) { showError(error); }
   }));
@@ -726,30 +737,54 @@ try {
     state.webSession = await api.webSession();
     state.guest = !state.webSession?.authenticated;
   }
-  if (state.guest) {
-    state.examplesOnly = true;
-    state.catalog = await readPage(initialBrowse, false, 0, true);
+  const route = parseBrowseHash(location.hash, state.guest);
+  if (route?.needsLogin) {
+    location.replace('/login' + location.hash);
   } else {
-    state.demoAuth = (await api.authMode()) === 'demo';
-    state.showSamples = state.demoAuth || new URLSearchParams(location.search).get('samples') === '1';
-    state.role = localStorage.getItem('agent-market-view-role') === 'seller' ? 'seller' : 'buyer';
-    await refresh();
-    // Never replace an empty filtered search with examples. Only choose a
-    // starting catalog when the entire verified marketplace is empty.
-    if (state.webSession?.authenticated && !localLab && !state.showSamples && !state.catalog.total) {
+    if (state.guest) {
       state.examplesOnly = true;
-      state.catalog = await readPage(initialBrowse, false, 0, true);
+      state.browseOptions = startBrowse();
+      if (!route) state.catalog = await readPage(state.browseOptions, false, 0, true);
+    } else {
+      state.demoAuth = (await api.authMode()) === 'demo';
+      state.showSamples = state.demoAuth;
+      state.role = localStorage.getItem('agent-market-view-role') === 'seller' ? 'seller' : 'buyer';
+      await refresh();
+      if (!route && state.webSession?.authenticated && !localLab && !state.showSamples && !state.catalog.total) {
+        state.examplesOnly = true;
+        state.browseOptions = startBrowse();
+        state.catalog = await readPage(state.browseOptions, false, 0, true);
+      }
+      state.page = ({ '#browse': 'browse', '#sell': 'sell', '#buy': 'buy', '#mine': 'mine', '#seller-opportunities': 'seller-opportunities', '#demand': 'demand', '#agent': 'agent' })[location.hash] || 'home';
     }
-    state.page = ({ '#browse': 'browse', '#sell': 'sell', '#buy': 'buy', '#mine': 'mine', '#seller-opportunities': 'seller-opportunities', '#demand': 'demand', '#agent': 'agent' })[location.hash] || 'home';
+    if (route) {
+      if (route.examplesOnly) state.role = 'buyer';
+      Object.assign(state, await restoreBrowse(route, state.demoAuth));
+    }
+    const position = history.state?.scrollY ?? 0;
+    history.scrollRestoration = 'manual';
+    history.replaceState({ ...history.state, page: state.page, scrollY: position }, '', location.href);
+    window.addEventListener('popstate', async event => {
+      const version = ++lookupVersion;
+      captureForms();
+      const page = event.state?.page || 'home';
+      state.error = ''; state.notice = '';
+      const entry = parseBrowseHash(location.hash, state.guest);
+      if (entry?.needsLogin) { location.replace('/login' + location.hash); return; }
+      if (entry) {
+        try {
+          const next = await restoreBrowse(entry, state.demoAuth);
+          if (lookupVersion !== version) return;
+          Object.assign(state, next);
+        } catch (e) { if (version === lookupVersion) showError(e); return; }
+      } else {
+        state.page = state.guest && !['home', 'browse'].includes(page) ? 'home' : page;
+      }
+      render();
+      requestAnimationFrame(() => window.scrollTo({ top: event.state?.scrollY || 0, behavior: 'instant' }));
+    });
+    render();
+    if (position) requestAnimationFrame(() => window.scrollTo(0, position));
   }
-  history.replaceState({ page: state.page, scrollY: window.scrollY }, '', location.href);
-  window.addEventListener('popstate', event => {
-    captureForms();
-    const page = event.state?.page || 'home';
-    state.page = state.guest && !['home', 'browse', 'detail'].includes(page) ? 'home' : page;
-    state.error = ''; state.notice = '';
-    render(); requestAnimationFrame(() => window.scrollTo({ top: event.state?.scrollY || 0, behavior: 'instant' }));
-  });
-  render();
 }
 catch (error) { if (window.AGENT_MARKET_WEB_AUTH && error.status === 401) location.replace('/login'); else { state.error = `매물을 불러오지 못했습니다. ${error.message}`; render(); } }

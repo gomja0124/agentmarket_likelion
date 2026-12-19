@@ -1,6 +1,8 @@
 const form = document.querySelector('#register-form');
 const message = document.querySelector('#register-error');
 const selling = new URLSearchParams(location.search).get('next') === 'sell';
+const returnHash = /^#(?:browse|detail)\?/.test(location.hash) ? location.hash : '';
+if (returnHash && !selling) form.querySelector('.auth-switch a').hash = returnHash;
 if (selling) {
   form.querySelector('.auth-switch a').href = '/login?next=sell';
   form.querySelector('p').textContent = '계정을 만들면 바로 내 매물 등록 화면으로 이동합니다.';
@@ -37,4 +39,4 @@ document.querySelector('#copy-recovery-code').addEventListener('click', async ()
   try { await navigator.clipboard.writeText(document.querySelector('#recovery-code').textContent); }
   catch { document.querySelector('#recovery-code').focus(); }
 });
-document.querySelector('#continue-after-register').addEventListener('click', () => location.assign(selling ? '/#sell' : '/'));
+document.querySelector('#continue-after-register').addEventListener('click', () => location.assign(selling ? '/#sell' : '/' + returnHash));

@@ -17,7 +17,7 @@ const battery = item => {
 const included = (item, pattern) => pattern.test(item.accessories || '') &&
   !/없음|미포함|제외|분실/.test(item.accessories);
 const hasPen = item => included(item, /펜|pencil|\bpen\b/i);
-const byPrice = (a, b) => a.priceKrw - b.priceKrw || b.storageGb - a.storageGb || a.id.localeCompare(b.id);
+const byPrice = (a, b) => a.priceKrw - b.priceKrw || b.storageGb - a.storageGb || a.model?.localeCompare(b.model || '') || a.id.localeCompare(b.id);
 
 // Round-robin by model: show one affordable option per model first, without
 // discarding competing offers. A named single model remains in price order.
@@ -66,10 +66,11 @@ export function browseInventory(inventory, options = {}) {
   const storage = [...text.matchAll(/(\d+(?:\.\d+)?)\s*(GB|기가|TB|테라)\s*(이상|이하|미만|초과|만|짜리)?/gi)];
   if (storage.length > 1) return empty('저장 용량은 한 가지로 적어 주세요. 예를 들어 “256GB 이상”처럼요.');
   // "배터리 상태 좋은" describes the battery, not the condition of the case.
-  const batteryWords = /배터리\s*(?:성능|효율|상태|건강)?(?:이|가|은|는)?\s*(?:좋|높|괜찮|최상)/;
+  const batteryWords = /배터리\s*(?:성능|효율|상태|건강)?(?:이|가|은|는)?\s*(?:좋은걸로|좋은거|좋은것|좋은걸|좋은|좋아|좋|높은|높|괜찮은|괜찮|최상)/;
   const batteryFirst = batteryWords.test(text) && !batteryPattern.test(text);
   const penFirst = /필기|노트\s*정리/.test(text);
-  const conditions = structurePurchaseConditions({ naturalLanguageRequest: text.replace(batteryWords, '배터리') });
+  const phoneText = text.replace(/(삼성|갤럭시|애플|samsung|galaxy)\s*폰/gi, '$1 스마트폰');
+  const conditions = structurePurchaseConditions({ naturalLanguageRequest: phoneText.replace(batteryWords, '배터리') });
   const { category: kind, modelQuery, conditionPreferences } = conditions;
   if (conditions.missingFields.includes('category') || conditions.missingFields.includes('modelQuery')) {
     return empty('찾을 기기 종류나 모델을 하나만 알려 주세요.');
@@ -127,15 +128,24 @@ export function browseInventory(inventory, options = {}) {
   const sorted = inventory.filter(item => item.status === 'ACTIVE' && tests.every(test => test(item))).sort(byPrice);
   const { ordered, modelCount } = compareModels(sorted);
   const priority = batteryFirst ? 'battery' : penFirst ? 'pen' : null;
+  if (!sorted.length && batteryFirst) {
+    const retryQuery = text.replace(batteryWords, '').trim();
+    const retry = filters.slice(0, -1).join(' · ').replace(/^삼성$/, '갤럭시');
+    return { ...empty((retry ? retry + ' 중 ' : '') + '배터리 수치를 확인할 수 있는 매물이 없어요.'), filters, retryQuery };
+  }
   const order = priceFirst ? 'price' : priority || (modelCount <= 1 ? 'price' : 'compare');
   let ranked = order === 'compare' ? ordered : sorted;
   if (order === 'battery') ranked.sort((a, b) => battery(b) - battery(a) || byPrice(a, b));
   if (order === 'pen') ranked.sort((a, b) => Number(hasPen(b)) - Number(hasPen(a)) || byPrice(a, b));
   const page = ranked.slice(offset, offset + limit);
-  const message = /색상|검은|검정|흰색|하얀|블랙|화이트|블루|핑크|실버|지역|직거래|택배|와이파이|셀룰러|wifi|5g|게임용|보증|수리|자급제/i.test(text)
-    ? '표시된 조건만 적용했어요. 색상, 지역, 용도나 세부 사양은 설명에서 확인해 주세요.' :
+  const color = text.match(/파란색?|푸른색?|빨간색?|노란색?|초록색?|보라색?|검은색?|검정색?|흰색|하얀색?|블랙|화이트|블루|핑크|실버|네이비|그린|퍼플|그레이|베이지|골드|색상/)?.[0];
+  const ignored = [color, /지역|직거래|택배/.test(text) && '거래 방식·지역',
+    /와이파이|셀룰러|wifi|5g/i.test(text) && '통신 방식', /게임용/.test(text) && '게임 성능',
+    /보증|수리|자급제/.test(text) && '보증·수리·개통 정보'].filter(Boolean);
+  const message = ignored.length ? ignored.join(', ') + ' 여부는 확인할 수 없어 표시된 조건만 적용했어요.' :
+    !sorted.length ? '' :
     order === 'pen' ? '필기용으로 펜이 포함된 매물부터 보여 드려요. 펜 호환 여부는 별도로 확인해 주세요.' :
-    order === 'battery' ? '판매 설명에 적힌 배터리 성능이 높은 순서예요. 사용 시간은 다를 수 있어요.' : '';
+    order === 'battery' ? '설명에 적힌 배터리 성능이 높은 순서예요. 사용 시간은 다를 수 있어요.' : '';
   return { listings: page, filters, message, total: sorted.length, modelCount, order, priority,
     nextOffset: offset + page.length < sorted.length ? offset + page.length : null };
 }

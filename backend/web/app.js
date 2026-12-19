@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from '../server/database.js';
-import { examplePage } from '../server/example-catalog.js';
+import { examplePage, getExample } from '../server/example-catalog.js';
 import { ApiError } from '../server/errors.js';
 import { csrfToken, hashPassword, newRecoveryCode, newSessionToken, normalizeLoginName, provisionWebUser,
   recoveryCodeHash, safeEqual, sessionHash, verifyPassword } from './auth.js';
@@ -107,11 +107,17 @@ export function createWebServer(options = {}) {
       const path = url.pathname;
       const method = request.method;
       // Guest searches only read generated examples. Never forward them to the private API.
+      if (method === 'GET' && path.startsWith('/web/examples/')) {
+        const example = getExample(path.slice('/web/examples/'.length));
+        if (example) json(response, 200, example);
+        else error(response, 404, 'NOT_FOUND', '예시 매물을 찾을 수 없어요.');
+        return;
+      }
       if (method === 'GET' && path === '/web/examples') {
         const params = url.searchParams;
         const page = examplePage({
           query: params.get('query') ?? '', category: params.get('category') ?? 'ALL',
-          sort: params.get('sort') ?? 'compare', offset: Number(params.get('offset') ?? 0),
+          sort: params.get('sort') ?? undefined, offset: Number(params.get('offset') ?? 0),
         });
         json(response, 200, page); return;
       }

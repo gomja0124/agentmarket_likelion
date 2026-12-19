@@ -1,4 +1,4 @@
-export const categories = { PHONE: '핸드폰', TABLET: '태블릿' };
+export const categories = { PHONE: '스마트폰', TABLET: '태블릿' };
 export const conditions = { LIKE_NEW: '거의 새것', GOOD: '좋음', FAIR: '사용감 있음' };
 
 const products = [

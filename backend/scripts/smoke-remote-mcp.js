@@ -73,6 +73,11 @@ try {
   const listings = await client.callTool({ name: 'browse_listings', arguments: {} });
   assert.ok(!listings.isError);
   assert.ok(listings.structuredContent.listings.every(item => !item.isExample));
+  const catalog = await (await fetch(new URL('/web/examples', base))).json();
+  const front = await client.callTool({ name: 'browse_listings', arguments: { examplesOnly: true } });
+  assert.equal(catalog.order, 'explore');
+  assert.equal(catalog.total, 144);
+  assert.deepEqual(front.structuredContent.listings.map(x => x.id), catalog.listings.map(x => x.id));
   const query = 'S23 박스 포함';
   const preview = await fetch(new URL('/web/examples?' + new URLSearchParams({ query }), base));
   assert.equal(preview.status, 200);

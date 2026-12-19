@@ -1,7 +1,7 @@
 // Pure fixtures shared with the local lab. No accounts or production database writes.
 import { modelDetails } from './model-specs.js';
 import { browseInventory } from './browse.js';
-
+import { describeExample } from './example-notes.js';
 // Base offers per model. Prices are synthetic, in ten thousand KRW.
 const catalog = [
   ['iPhone 13', 128, 26, 256, 33],
@@ -85,15 +85,68 @@ for (const [index, [model, low, price, high, premium]] of catalog.entries()) {
 
 // Keep test sellers and placeholder images out of the public response.
 export const exampleOffers = offers;
-const listings = offers.map(({ payload }, index) => ({
-  ...payload, ...modelDetails(payload),
-  id: 'e1a00000-a111-4000-b000-' + String(index + 1).padStart(12, '0'),
-  status: 'ACTIVE', isSample: true, isExample: true, missingFields: [],
-}));
 
-export function examplePage(options) {
-  return { ...browseInventory(listings, options), examplesOnly: true };
+// The lab keeps six offers per model. Public examples vary supply without
+// changing the lab sellers or reusing an old listing ID for a different model.
+const swaps = new Map([
+  ['iPhone 13 mini', 'iPhone 13'], ['iPhone 14 Pro', 'iPhone 14'],
+  ['iPhone 16', 'iPhone 15'], ['Galaxy S24 Plus', 'Galaxy S24'],
+  ['Galaxy S24 Ultra', 'Galaxy S22'], ['Galaxy Z Fold 5', 'Galaxy Z Flip 5'],
+  ['iPad mini 6', 'iPad 10'], ['Galaxy Tab S9 Ultra', 'Galaxy Tab S9 FE'],
+]);
+const listings = offers.map(({ payload }, index) => {
+  const variant = index < catalog.length * 2 ? index % 2 : 2 + (index - catalog.length * 2) % 4;
+  const target = variant === 0 && swaps.get(payload.model);
+  const row = target && catalog.find(([name]) => name === target);
+  const item = row ? {
+    ...payload, model: target, storageGb: target === 'Galaxy Tab S9 FE' ? row[3] : row[1],
+    priceKrw: (target === 'Galaxy Tab S9 FE' ? row[4] : row[2]) * 10000 + 13000,
+    accessories: '케이스, 충전 케이블', condition: payload.condition,
+  } : { ...payload };
+  Object.assign(item, describeExample(item, target ? 6 : variant));
+  item.title = item.model + ' ' + item.storageGb + 'GB · ' + item.highlight;
+  return {
+    ...item, ...modelDetails(item),
+    id: 'e1a00000-a111-4000-b000-' + String(index + (target ? 1001 : 1)).padStart(12, '0'),
+    status: 'ACTIVE', isSample: true, isExample: true, missingFields: [],
+  };
+});
+
+// Mix device types and conditions on the unfiltered home page. Explicit
+// price and comparison sorts always use the normal search ordering.
+const featured = [
+  ['iPhone 15', 4], ['Galaxy Tab S9 FE', 5], ['Galaxy S23', 3],
+  ['iPad Air 5', 4], ['Galaxy Z Flip 5', 2], ['iPhone 13 mini', 5],
+];
+const first = featured.map(([model, variant]) => listings[catalog.length * 2 +
+  catalog.findIndex(([name]) => name === model) * 4 + variant - 2]);
+const explore = [...first];
+const groups = new Map();
+for (const item of listings) {
+  if (first.includes(item)) continue;
+  if (!groups.has(item.model)) groups.set(item.model, []);
+  groups.get(item.model).push(item);
 }
+for (const [model, group] of groups) {
+  const shift = [...groups.keys()].indexOf(model) % group.length;
+  group.push(...group.splice(0, shift));
+}
+const rounds = [...groups.values()].sort((a, b) => Number(first.some(x => x.model === a[0].model)) -
+  Number(first.some(x => x.model === b[0].model)));
+for (let i = 0; i < Math.max(...rounds.map(group => group.length)); i++) {
+  for (const group of rounds) if (group[i]) explore.push(group[i]);
+}
+
+export function examplePage(options = {}) {
+  const { offset = 0, limit = 6, sort, category = 'ALL', query = '' } = options;
+  const page = browseInventory(listings, sort === 'explore' ? { ...options, sort: 'compare' } : options);
+  if ((!sort || sort === 'explore') && !query.trim() && category === 'ALL') {
+    page.listings = explore.slice(offset, offset + limit);
+    page.order = 'explore';
+  }
+  return { ...page, examplesOnly: true };
+}
+
 
 export function getExample(id) {
   return listings.find(item => item.id === id);

@@ -43,6 +43,12 @@ test('single public deployment routes Web, strict API and token-authenticated MC
       }
     }
     assert.equal(ids.size, 144);
+    const first = all.listings[0];
+    const direct = await fetch(origin + '/web/examples/' + first.id);
+    assert.deepEqual(await direct.json(), first);
+    assert.equal((await fetch(origin + '/web/examples/' + user.id)).status, 404);
+    assert.equal((await fetch(origin + '/web/examples?sort=explore')).status, 200);
+    assert.equal((await fetch(origin + '/web/examples?sort=invalid')).status, 422);
     assert.equal((await preview({ query: '상태 좋은 아이폰' })).total, 37);
     assert.equal((await preview({ query: '256기가 이상 태블릿' })).total, 30);
     const s23 = await preview({ query: 'S23 박스 포함' });
@@ -72,6 +78,8 @@ test('single public deployment routes Web, strict API and token-authenticated MC
         { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
       const tools = await client.listTools();
       assert.ok(tools.tools.some(tool => tool.name === 'create_purchase_request_draft'));
+      const home = await client.callTool({ name: 'browse_listings', arguments: { examplesOnly: true } });
+      assert.deepEqual(home.structuredContent.listings.map(x => x.id), all.listings.map(x => x.id));
       const actual = await client.callTool({ name: 'browse_listings', arguments: {} });
       assert.equal(actual.structuredContent.total, 0);
       const examples = await client.callTool({ name: 'browse_listings', arguments: { examplesOnly: true, query: 'S23 박스 포함' } });
