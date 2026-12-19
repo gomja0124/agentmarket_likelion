@@ -5,6 +5,16 @@ import { OPTIONAL_QUESTION_FIELDS, purchaseQuestions } from './purchase-question
 export const CATEGORIES = ['PHONE', 'TABLET'];
 export const CONDITIONS = ['LIKE_NEW', 'GOOD', 'FAIR'];
 export const SOURCES = ['AGENT', 'HUMAN'];
+// A listing describes a device. A buyer's minimum is a threshold, not a SKU.
+export const LISTING_CAPACITIES = [8, 16, 32, 64, 128, 256, 512, 1024, 2048];
+export function listingCapacity(value) {
+  if (value == null || value === '') return null;
+  if (!LISTING_CAPACITIES.includes(value)) {
+    throw validationError('기기의 저장 용량을 8·16·32·64·128·256·512GB 또는 1·2TB 중에서 선택해 주세요.',
+      { field: 'storageGb', allowed: LISTING_CAPACITIES });
+  }
+  return value;
+}
 
 const objectInput = value => value && typeof value === 'object' && !Array.isArray(value);
 const text = (value, name, { nullable = true, max = 10000 } = {}) => {
@@ -75,7 +85,7 @@ export function normalizeListingDraft(payload, { existing, userId, actorType, no
     category,
     brand: text(merged.brand, 'brand', { max: 100 }),
     model: text(merged.model, 'model', { max: 200 }),
-    storageGb: integer(merged.storageGb, 'storageGb', { minimum: 1 }),
+    storageGb: listingCapacity(merged.storageGb),
     condition,
     accessories: text(merged.accessories, 'accessories', { max: 2000 }),
     priceKrw: integer(merged.priceKrw, 'priceKrw', { minimum: 1, maximum: 100_000_000 }),

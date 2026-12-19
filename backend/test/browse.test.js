@@ -57,6 +57,33 @@ test('asking for less wear never selects worn listings', () => {
   assert.match(unspecified.message, /상태/);
 });
 
+test('optional wear does not force a worn device and exclusions keep other filters', () => {
+  for (const phrase of ['사용감은 무관', '사용감이 좀 있어도 돼', '사용감 상관없음', '상태는 상관없어']) {
+    assert.equal(ids(phrase), 'acdb', phrase);
+    assert.equal(ids('아이폰 15 ' + phrase), 'ab', phrase);
+  }
+  for (const phrase of ['사용감 있는 건 제외', '사용감 많지 않은', '사용감이 심하지 않은', '사용감이 덜한']) {
+    assert.equal(ids('아이폰 15 ' + phrase), 'b', phrase);
+  }
+  assert.equal(ids('아이폰 15 사용감 있음'), 'a');
+  assert.match(search('아이폰 사용감 있음 사용감 없음').message, /상태/);
+  assert.equal(ids('케이블이 없는 아이폰'), '');
+});
+
+test('numeric bounds apply to their own fields, including equality and unknown battery', () => {
+  for (const [query, expected] of [
+    ['최소 47만원', 'bcd'], ['47만 이상', 'bcd'], ['47만원부터', 'bcd'], ['최대 47만 원', 'ab'],
+    ['최대 용량 256GB', 'acb'], ['256기가까지', 'acb'], ['200GB 이상', 'acdb'],
+    ['딱 69만원 256GB 이상', 'd'], ['최대 256GB 최소 47만원', 'bc'],
+    ['배터리 최대 85%', 'd'], ['배터리 90% 미만', 'd'], ['최소 배터리 90%', 'c'],
+    ['최대 1테라바이트', 'acdb'], ['최소 512GB', 'd'],
+  ]) assert.equal(ids(query), expected, query);
+  for (const query of ['최대 256GB 이상', '최소 60만원 이하', '배터리 최소 90% 이하']) {
+    assert.equal(search(query).total, 0, query);
+    assert.ok(search(query).message, query);
+  }
+});
+
 test('boundaries for budgets, unknown products and unsupported conditions', () => {
   assert.equal(ids('47만원 미만'), 'a');
   assert.equal(ids('아이폰 47만 이하'), 'ab');

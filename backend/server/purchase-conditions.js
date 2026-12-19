@@ -1,5 +1,6 @@
 import { modelTokens } from './model-matching.js';
 import { validationError } from './errors.js';
+import { amounts, capacities, normalizeWear } from './search-language.js';
 
 const fields = ['category', 'modelQuery', 'maxBudgetKrw', 'storageGb', 'conditionPreferences'];
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -27,7 +28,8 @@ export function structurePurchaseConditions(payload, existing = {}) {
   }
   if (!hasLanguage && !Object.hasOwn(payload, 'knownConstraints')) return payload;
 
-  const input = (payload.naturalLanguageRequest || '').trim();
+  const raw = (payload.naturalLanguageRequest || '').normalize('NFKC').trim().replace(/\s+/g, ' ');
+  const input = normalizeWear(raw);
   const extracted = {};
   const ambiguous = new Set();
   const candidates = (field, values) => {
@@ -37,7 +39,7 @@ export function structurePurchaseConditions(payload, existing = {}) {
   };
   // Strip amounts before reading generation numbers (e.g. "iPad 256GB").
   const modelInput = input.normalize('NFKC')
-    .replace(/\d[\d,]*(?:\.\d+)?\s*(?:만\s*원|원|krw|gb|기가|tb|테라)(?:바이트)?/gi, ' ')
+    .replace(/\d[\d,]*(?:\.\d+)?\s*(?:만\s*원|만(?=\s*(?:이상|이하|미만|초과|부터|까지|이내|대|$))|원|krw|gb|기가|tb|테라)(?:바이트)?/gi, ' ')
     .replace(/(아이\s*폰|아이\s*패드|갤\s*럭시)/g, name => name.replace(/\s/g, ''))
     .replace(/갤탭/gi, '갤럭시 탭').replace(/갤럭시/gi, 'Galaxy ')
     .replace(/아이패드/gi, 'iPad ').replace(/아이폰/gi, 'iPhone ')
@@ -64,23 +66,19 @@ export function structurePurchaseConditions(payload, existing = {}) {
   if (!models.length && /모델|model/i.test(input) && !/(?:모델|model)(?:명)?(?:은|는|에)?\s*(?:무관|상관\s*없|관계\s*없|없이)/i.test(input)) ambiguous.add('modelQuery');
 
   const budgets = [];
-  const money = /(\d[\d,]*(?:\.\d+)?)\s*(만\s*원|만원|원|krw)\s*(이하|이내|까지|미만|이상|초과)?/gi;
-  for (const match of input.matchAll(money)) {
-    const amount = Number(match[1].replaceAll(',', '')) * (/만/.test(match[2]) ? 10000 : 1);
-    const upper = match[3];
-    const prefix = input.slice(Math.max(0, match.index - 12), match.index);
-    if (['이상', '초과'].includes(upper)) ambiguous.add('maxBudgetKrw');
-    else if (['이하', '이내', '까지'].includes(upper) || /최대\s*(?:예산\s*)?$|예산\s*(?:은|이|:)?\s*$/.test(prefix)) budgets.push(amount);
-    else if (upper === '미만' && Number.isInteger(amount)) budgets.push(amount - 1);
+  // Saved requests only have a maximum price and a minimum capacity.
+  // Never store an unsupported bound in a field with the opposite meaning.
+  for (const { value, op, budget } of amounts(input)) {
+    if (op === '이하' || (!op && budget)) budgets.push(value);
+    else if (op === '미만' && Number.isInteger(value)) budgets.push(value - 1);
     else ambiguous.add('maxBudgetKrw');
   }
   candidates('maxBudgetKrw', budgets);
   if (/저렴|가성비|예산|가격|원|krw/i.test(input) && !budgets.length) ambiguous.add('maxBudgetKrw');
 
   const storage = [];
-  for (const match of input.matchAll(/(\d+(?:\.\d+)?)\s*(gb|기가|tb|테라)(?:바이트)?\s*(이상|이하|미만|초과)?/gi)) {
-    const value = Number(match[1]) * (/tb|테라/i.test(match[2]) ? 1024 : 1);
-    if (['이하', '미만', '초과'].includes(match[3])) ambiguous.add('storageGb');
+  for (const { value, op } of capacities(input)) {
+    if (op && op !== '이상') ambiguous.add('storageGb');
     else storage.push(value);
   }
   candidates('storageGb', storage);
@@ -91,14 +89,16 @@ export function structurePurchaseConditions(payload, existing = {}) {
   if (/양호|좋음|좋은\s*상태|good/i.test(input)) states.push('GOOD');
   // The noun alone does not mean wear is present. Read its predicate as well,
   // including particles in requests such as "사용감은 없을수록 좋아".
-  const lowWear = /사용감\s*(?:은|는|이|가|도)?\s*(?:(?:거의|별로)\s*)?(?:없|적)/.test(input);
-  const worn = /사용감\s*(?:은|는|이|가|도)?\s*(?:있|많|심)|fair/i.test(input);
+  const lowWear = /사용감\s*(?:은|는|이|가|도)?\s*(?:(?:거의|별로|최대한|좀|조금|많이)\s*)?(?:없|적|덜|최소)|(?:적은|없는)\s*사용감/.test(input);
+  const worn = /사용감\s*(?:은|는|이|가|도)?\s*(?:(?:좀|조금|약간|다소|많이)\s*)?(?:있|많은|많다|많음|심)|\bfair\b/i.test(input);
+  const good = /상태(?:가|는)?\s*(?:좋(?:은|고|아)|괜찮은)|깨끗한|좋음\s*이상/.test(input);
   if (worn) states.push('FAIR');
-  if (lowWear && worn) ambiguous.add('conditionPreferences');
-  else if (lowWear || /상태(?:가|는)?\s*(?:좋(?:은|고|아)|괜찮은)|깨끗한|좋음\s*이상/.test(input)) {
-    extracted.conditionPreferences = ['LIKE_NEW', 'GOOD'];
+  if ((lowWear || good) && worn) ambiguous.add('conditionPreferences');
+  else if (lowWear || good) {
+    extracted.conditionPreferences = states.includes('LIKE_NEW') ? ['LIKE_NEW'] : ['LIKE_NEW', 'GOOD'];
   } else if (states.length === 1) extracted.conditionPreferences = states;
   else if (states.length > 1 || /상태|깨끗|미개봉|사용감/.test(input)) ambiguous.add('conditionPreferences');
+  else if (input !== raw) extracted.conditionPreferences = [];
 
   // Negated constraints require an explicit structured answer rather than
   // interpreting a mentioned product or state as a requested one.

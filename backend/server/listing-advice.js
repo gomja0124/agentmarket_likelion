@@ -1,5 +1,5 @@
 import { matchesModel } from './model-matching.js';
-import { CATEGORIES, CONDITIONS } from './validation.js';
+import { CATEGORIES, CONDITIONS, listingCapacity } from './validation.js';
 import { validationError } from './errors.js';
 
 const asInteger = (value, field) => {
@@ -18,7 +18,7 @@ export function listingAdvice(listings, input = {}) {
   const category = input.category || null;
   const model = String(input.model || '').trim().slice(0, 200);
   const condition = input.condition || null;
-  const storageGb = asInteger(input.storageGb, 'storageGb');
+  const storageGb = listingCapacity(asInteger(input.storageGb, 'storageGb'));
   const priceKrw = asInteger(input.priceKrw, 'priceKrw');
   if (category && !CATEGORIES.includes(category)) throw validationError('지원하지 않는 기기 종류입니다.', { field: 'category' });
   if (condition && !CONDITIONS.includes(condition)) throw validationError('지원하지 않는 제품 상태입니다.', { field: 'condition' });

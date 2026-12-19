@@ -74,6 +74,11 @@ test('tool set exposes scoped purchase confirmation but no publish or connection
     assert.deepEqual(schema.value.requiredFields, ['category', 'model', 'priceKrw']);
     assert.deepEqual(schema.value.minimumPurchaseConditions, ['category', 'maxBudgetKrw']);
     assert.ok(schema.value.questionHints.length > 0);
+    assert.ok(schema.value.listingStorageOptionsGb.includes(1024));
+    assert.equal((await call('create_listing_draft', { storageGb: 200 })).isError, true);
+    assert.equal((await call('create_listing_draft', { storageGb: 1024 })).isError, false);
+    const buyer = await call('create_purchase_request_draft', { category: 'PHONE', knownConstraints: { storageGb: 200 } });
+    assert.equal(buyer.value.structuredConditions.storageGb, 200);
   });
 });
 

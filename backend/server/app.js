@@ -10,7 +10,7 @@ import { purchaseRequestResponse } from './purchase-api.js';
 import { demandFromRequest, matchDemand, patchDemand, publicDemandView } from './reverse-market.js';
 import { authConfigFromEnv, authenticate, issueToken, requireScope, requiredScope, SCOPES } from './auth.js';
 import {
-  CATEGORIES, CONDITIONS, listingMissing, normalizeListingDraft,
+  CATEGORIES, CONDITIONS, LISTING_CAPACITIES, listingCapacity, listingMissing, normalizeListingDraft,
   normalizePurchaseRequest, purchaseRequestMissing, requestIdFrom,
 } from './validation.js';
 
@@ -128,6 +128,7 @@ function categorySchema(category) {
   return {
     category,
     requiredFields: ['category', 'model', 'priceKrw'],
+    listingStorageOptionsGb: LISTING_CAPACITIES,
     optionalFields: ['title', 'description', 'brand', 'storageGb', 'condition', 'accessories', 'images'],
     questionHints: ['정확한 모델명은 무엇인가요?', '판매 가격은 얼마인가요?', '저장 용량과 제품 상태, 구성품을 알고 있나요?'],
     purchaseRequiredFields: ['category', 'maxBudgetKrw'],
@@ -289,6 +290,7 @@ export function createApiServer({
         if (!draft) throw notFound('판매 초안을 찾을 수 없습니다.');
         requireOwner(draft.sellerId, context);
         if (draft.status === 'PUBLISHED') throw invalidState('게시된 초안은 다시 게시할 수 없습니다.');
+        listingCapacity(draft.storageGb);
         const missing = listingMissing(draft);
         if (missing.length) throw validationError('게시 전에 필수 정보를 입력해 주세요.', { missingFields: missing });
         if (draft.status !== 'READY_FOR_REVIEW') throw invalidState('검토 가능한 초안만 게시할 수 있습니다.');
@@ -363,6 +365,7 @@ export function createApiServer({
         if (!listing.condition || !listing.storageGb || (listing.description || '').trim().length < 10) {
           throw validationError('상태, 용량, 10자 이상의 설명을 입력한 뒤 확인해 주세요.');
         }
+        listingCapacity(listing.storageGb);
         const updated = store.transaction(() => {
           const value = store.confirmListingAvailability(listing.id, now());
           store.expirePublicDemands(now());

@@ -57,6 +57,25 @@ test('multiple categories, models, capacities and negated terms are not silently
   assert.equal(negated.modelQuery, null);
 });
 
+test('a draft cannot silently invert a lower price or an upper storage limit', () => {
+  const request = naturalLanguageRequest => parse({ naturalLanguageRequest });
+  const value = request('최대 50만원, 최소 용량 200GB 아이폰 사용감이 많지 않은 제품');
+  assert.equal(value.maxBudgetKrw, 500000);
+  assert.equal(value.storageGb, 200);
+  assert.deepEqual(value.conditionPreferences, ['LIKE_NEW', 'GOOD']);
+  const cleared = parse({ naturalLanguageRequest: '사용감은 상관없어' }, value);
+  assert.deepEqual(cleared.conditionPreferences, []);
+  assert.equal(cleared.storageGb, 200);
+  for (const phrase of ['최대 128GB', '128기가까지', '딱 128GB', '128기가만']) {
+    const result = request('아이패드 ' + phrase);
+    assert.equal(result.storageGb, null);
+    assert.ok(result.missingFields.includes('storageGb'));
+  }
+  for (const phrase of ['최소 50만원', '예산 50만원부터', '최소 50만 이하']) {
+    assert.equal(request('아이폰 ' + phrase).maxBudgetKrw, null);
+  }
+});
+
 test('known constraints can complete intent and concrete conflicts are surfaced', () => {
   const value = parse({ naturalLanguageRequest: '저렴한 태블릿', knownConstraints: { maxBudgetKrw: 500000 } });
   assert.equal(value.maxBudgetKrw, 500000);

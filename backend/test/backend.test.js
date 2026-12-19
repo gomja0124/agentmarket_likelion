@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createApiServer } from '../server/app.js';
 import { RULE_VERSION } from '../server/matching.js';
 import { PRESENTATION_SELLER_ID } from '../server/seed.js';
+import { storageSizes, storageLabel } from '../../frontend/src/data.js';
+import { readFileSync } from 'node:fs';
 
 const demoUser = '00000000-0000-4000-8000-000000000001';
 const otherUser = '00000000-0000-4000-8000-000000000099';
@@ -34,6 +36,35 @@ async function call(base, path, { method = 'GET', body, userId, actorType, reque
   const value = await response.json();
   return { status: response.status, value };
 }
+
+test('seller capacity options agree across the UI, API and schema; buyer minimums stay flexible', async () => {
+  const schema = JSON.parse(readFileSync(new URL('../schemas/step1.schema.json', import.meta.url), 'utf8')).$defs;
+  for (const key of ['Listing', 'ListingDraft']) assert.deepEqual(schema[key].properties.storageGb.enum, [null, ...storageSizes]);
+  assert.equal(storageLabel(1024), '1TB');
+  assert.equal(storageLabel(2048), '2TB');
+  assert.equal(storageLabel(128), '128GB');
+  await withApi(async base => {
+    const options = (await call(base, '/api/categories/PHONE/schema')).value.listingStorageOptionsGb;
+    assert.deepEqual(options, storageSizes);
+    assert.deepEqual(options, [8, 16, 32, 64, 128, 256, 512, 1024, 2048]);
+    const create = storageGb => call(base, '/api/listing-drafts', { method: 'POST', body: { storageGb } });
+    for (const gb of [null, ...options]) {
+      const response = await create(gb);
+      assert.equal(response.status, 201);
+      assert.equal(response.value.storageGb, gb);
+    }
+    for (const gb of [0, 1, 7, 100, 200, 255, 257, 1000, 4096, 128.5, '256']) {
+      assert.equal((await create(gb)).status, 422, String(gb));
+    }
+    const draft = (await create(256)).value;
+    const invalid = await call(base, '/api/listing-drafts/' + draft.id, { method: 'PATCH', body: { storageGb: 250 } });
+    assert.equal(invalid.status, 422);
+    assert.equal((await call(base, '/api/listing-advice?storageGb=200')).status, 422);
+    const buyer = await call(base, '/api/purchase-requests', { method: 'POST', body: { storageGb: 200 } });
+    assert.equal(buyer.status, 201);
+    assert.equal(buyer.value.storageGb, 200);
+  });
+});
 
 test('health and seed expose at least 12 active phone/tablet listings', async () => {
   await withApi(async base => {

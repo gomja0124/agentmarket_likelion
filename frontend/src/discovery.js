@@ -1,5 +1,5 @@
 import { api, isDemo } from './api.js';
-import { categories, conditions, formatPrice } from './data.js';
+import { categories, conditions, formatPrice, storageLabel } from './data.js';
 import { matchesBrowseQuery } from './model-search.js';
 
 export const initialBrowse = { query: '', category: 'ALL', sort: 'compare' };
@@ -28,7 +28,7 @@ export function discoveryView({ catalog, browseOptions, guest }, { esc, icon, pr
   const tile = item => {
     const color = [...(item.model || item.id)].reduce((sum, s) => sum + s.charCodeAt(0), 0) % 6;
     const name = (localLab || item.isExample ? item.model : item.title) || item.model;
-    const info = [item.storageGb ? item.storageGb + 'GB' : '용량 미확인', conditions[item.condition] || '상태 미확인'];
+    const info = [item.storageGb ? storageLabel(item.storageGb) : '용량 미확인', conditions[item.condition] || '상태 미확인'];
     const battery = item.description?.match(/배터리\s*(?:(?:성능|효율|건강|최대치)\s*){0,2}(\d{1,3})\s*%/);
     if (battery) info.push('배터리 ' + battery[1] + '%');
     return `<button class="offer" data-detail="${esc(item.id)}">

@@ -88,6 +88,23 @@ try {
   const example = await client.callTool({ name: 'get_listing', arguments: { listingId: webPage.listings[0].id } });
   assert.ok(example.structuredContent.isExample && example.structuredContent.modelSpecs.sourceUrls.length);
   console.log('Web and MCP example search and detail OK.');
+  const lowWear = '256기가 이상의 태블릿 가격은 상관없고 사용감은 없을수록 좋아';
+  const seen = new Set();
+  for (let offset = 0; offset < 28; offset += 6) {
+    const web = await (await fetch(new URL('/web/examples?' + new URLSearchParams({ query: lowWear, offset }), base))).json();
+    const mcp = await client.callTool({ name: 'browse_listings', arguments: { query: lowWear, offset, examplesOnly: true } });
+    assert.equal(web.total, 28);
+    assert.equal(mcp.structuredContent.total, web.total);
+    assert.deepEqual(mcp.structuredContent.listings.map(row => row.id), web.listings.map(row => row.id));
+    for (const row of web.listings) {
+      assert.ok(row.category === 'TABLET' && row.storageGb >= 256 && ['LIKE_NEW', 'GOOD'].includes(row.condition));
+      seen.add(row.id);
+    }
+  }
+  assert.equal(seen.size, 28);
+  const category = await client.callTool({ name: 'get_category_schema', arguments: { category: 'PHONE' } });
+  assert.deepEqual(category.structuredContent.listingStorageOptionsGb, [8, 16, 32, 64, 128, 256, 512, 1024, 2048]);
+  console.log('Web/MCP low-wear match: 28 unique tablets. Seller capacity options OK.');
   if (process.env.AGENT_MARKET_EXPECT_STEP2 === '1') {
     assert.ok(tools.includes('list_my_public_demands'));
     assert.ok(tools.includes('browse_matching_public_demands'));

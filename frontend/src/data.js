@@ -1,4 +1,6 @@
 export const categories = { PHONE: '스마트폰', TABLET: '태블릿' };
+export const storageSizes = [8, 16, 32, 64, 128, 256, 512, 1024, 2048];
+export const storageLabel = gb => gb >= 1024 && gb % 1024 === 0 ? (gb / 1024) + 'TB' : Number(gb) + 'GB';
 export const conditions = { LIKE_NEW: '거의 새것', GOOD: '좋음', FAIR: '사용감 있음' };
 
 const products = [

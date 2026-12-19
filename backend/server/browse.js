@@ -1,6 +1,7 @@
 import { structurePurchaseConditions } from './purchase-conditions.js';
 import { matchesModel, modelTokens } from './model-matching.js';
 import { validationError } from './errors.js';
+import { amounts, bound, capacities, normalizeWear } from './search-language.js';
 
 const states = { LIKE_NEW: '거의 새것', GOOD: '좋음', FAIR: '사용감 있음' };
 const devices = { PHONE: '스마트폰', TABLET: '태블릿' };
@@ -41,15 +42,14 @@ export function browseInventory(inventory, options = {}) {
       !['compare', 'price'].includes(sort) || !Number.isSafeInteger(offset) || offset < 0 ||
       !Number.isInteger(limit) || limit < 1 || limit > 24) throw validationError('검색어 또는 표시 범위를 확인해 주세요.');
   const empty = message => ({ total: 0, modelCount: 0, listings: [], filters: [], nextOffset: null, message });
-  const text = query.normalize('NFKC').trim().replace(/\s+/g, ' ')
-    .replace(/(\d)\s*만(?=\s*(?:이하|미만|까지|이내|$))/g, '$1만원')
+  const text = normalizeWear(query.normalize('NFKC')).trim().replace(/\s+/g, ' ')
     .replace(/(\d)\s*기가바이트/g, '$1GB')
-    .replace(/(배터리\s*(?:성능|효율)?\s*\d{1,3})\s*(?:퍼센트|프로|퍼|(?=이상|이하|미만|초과|$))/g, '$1%')
-    .replace(/(^|\s)(64|128|256|512|1024)(?=\s*(?:이상|이하|짜리|만$|$))/g, '$1$2GB');
+    .replace(/(배터리\s*(?:성능|효율)?\s*(?:최대|최소|적어도|딱|정확히)?\s*\d{1,3})\s*(?:퍼센트|프로|퍼|(?=이상|이하|미만|초과|$))/g, '$1%')
+    .replace(/(^|\s)(32|64|128|256|512|1024|2048)(?=\s*(?:이상|이하|미만|초과|짜리|$))/g, '$1$2GB');
   if (/노트북|맥북|워치|이어폰|헤드폰|에어팟|데스크톱|카메라만|laptop/i.test(text)) {
     return empty('지금은 스마트폰과 태블릿만 찾을 수 있어요.');
   }
-  if (/제외|않|without|\bnot\b|미포함|말고|빼고|아닌|아니고|싫|또는|혹은|거나|말아|미개봉|새제품|(?:박스|케이스|펜슬|케이블|충전기)\s*(?:가|는)?\s*없/.test(text)) {
+  if (/제외|않|without|\bnot\b|미포함|말고|빼고|아닌|아니고|싫|또는|혹은|거나|말아|미개봉|새제품|(?:박스|상자|케이스|펜슬|펜|케이블|충전기|어댑터)\s*(?:이|가|은|는|도)?\s*없/.test(text)) {
     return empty('어느 기기와 구성품을 원하시나요? 원하는 조건을 한 가지씩 적어 주세요.');
   }
   if (/보다\s*(?:더|싸|저렴|싼|좋|비싼|비싸)/.test(text)) return empty('비교할 가격이나 조건을 구체적으로 알려 주세요.');
@@ -61,10 +61,10 @@ export function browseInventory(inventory, options = {}) {
   const add = (label, test) => { filters.push(label); tests.push(test); };
   const cheap = /저렴|싼|최저가|낮은\s*가격|가성비|싸게|저가/.test(text);
   const priceFirst = options.sort === undefined ? cheap : sort === 'price';
-  const money = [...text.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(만\s*원|원|krw)\s*(이하|이내|까지|미만|이상|초과|대|정도|쯤)?/gi)];
-  if (money.length > 1 || /정도|쯤/.test(money[0]?.[3])) return empty('가격은 “50만 원 이하”처럼 한 가지 기준으로 적어 주세요.');
-  const storage = [...text.matchAll(/(\d+(?:\.\d+)?)\s*(GB|기가|TB|테라)\s*(이상|이하|미만|초과|만|짜리)?/gi)];
-  if (storage.length > 1) return empty('저장 용량은 한 가지로 적어 주세요. 예를 들어 “256GB 이상”처럼요.');
+  const money = amounts(text);
+  if (money.length > 1 || ['conflict', '정도', '쯤'].includes(money[0]?.op)) return empty('가격은 “50만 원 이하”처럼 한 가지 기준으로 적어 주세요.');
+  const storage = capacities(text);
+  if (storage.length > 1 || storage[0]?.op === 'conflict') return empty('저장 용량은 한 가지로 적어 주세요. 예를 들어 “256GB 이상”처럼요.');
   // "배터리 상태 좋은" describes the battery, not the condition of the case.
   const batteryWords = /배터리\s*(?:성능|효율|상태|건강)?(?:이|가|은|는)?\s*(?:좋은걸로|좋은거|좋은것|좋은걸|좋은|좋아|좋|높은|높|괜찮은|괜찮|최상)/;
   const batteryFirst = batteryWords.test(text) && !batteryPattern.test(text);
@@ -84,8 +84,8 @@ export function browseInventory(inventory, options = {}) {
   if (/애플(?!\s*펜슬)|apple(?!\s*pencil)/i.test(text)) add('애플', item => /애플|apple|iphone|ipad|아이폰|아이패드/i.test(item.brand + ' ' + item.model));
 
   if (money.length) {
-    const [, raw, unit, op = '이하'] = money[0];
-    const value = Math.round(Number(raw.replaceAll(',', '')) * (unit.includes('만') ? 10000 : 1));
+    const { value: amount, op = '이하' } = money[0];
+    const value = Math.round(amount);
     if (!Number.isSafeInteger(value) || value < 1) return empty('금액을 다시 확인해 주세요.');
     const label = value.toLocaleString('ko-KR') + '원';
     if (op === '대') {
@@ -95,16 +95,17 @@ export function browseInventory(inventory, options = {}) {
     } else add(label + ' ' + op, item => compare(item.priceKrw, value, op));
   }
   if (storage.length) {
-    const [, raw, unit, bound] = storage[0];
-    const gb = Number(raw) * (/tb|테라/i.test(unit) ? 1024 : 1);
+    const { value: gb, op = '이상' } = storage[0];
     if (!Number.isSafeInteger(gb) || gb < 1) return empty('저장 용량을 GB 단위로 확인해 주세요.');
-    const op = /정확히|딱\s*\d/.test(text) || ['만', '짜리'].includes(bound) ? '정확히' : bound || '이상';
-    add(gb + 'GB ' + op, item => compare(item.storageGb, gb, op));
+    const label = gb % 1024 === 0 ? gb / 1024 + 'TB' : gb + 'GB';
+    add(label + ' ' + op, item => compare(item.storageGb, gb, op));
   }
   if (conditionPreferences?.length) {
     add(conditionPreferences.map(key => states[key]).join(' / '), item => conditionPreferences.includes(item.condition));
+  } else if (conditions.missingFields.includes('conditionPreferences') && /사용감/.test(text)) {
+    return empty('원하는 상태가 “사용감이 적은 제품”인가요, “사용감 있는 제품”인가요?');
   } else if (/새것|새\s*거\s*같|최상급|S급/i.test(text)) add(states.LIKE_NEW, item => item.condition === 'LIKE_NEW');
-  else if (conditions.missingFields.includes('conditionPreferences') && !/상태\s*(?:무관|상관없)/.test(text)) {
+  else if (conditions.missingFields.includes('conditionPreferences')) {
     return empty('상태는 “거의 새것”, “좋음”, “사용감 있음” 중 하나로 적어 주세요.');
   }
   for (const [label, pattern] of accessories) {
@@ -117,9 +118,10 @@ export function browseInventory(inventory, options = {}) {
   if (batteryFirst) {
     add('배터리 수치 확인 가능', item => battery(item) != null);
   } else if (/배터리/.test(text)) {
-    const match = text.match(batteryPattern);
-    if (!match || +match[1] < 1 || +match[1] > 100 || /%\s*(?:이하|미만|초과)/.test(text)) return empty('배터리는 “배터리 90% 이상”처럼 적어 주세요.');
-    add('배터리 ' + match[1] + '% 이상', item => battery(item) >= +match[1]);
+    const match = text.match(/배터리\s*(?:(?:성능|효율|최대치|건강|최대|최소|적어도|딱|정확히)\s*)*(\d{1,3})\s*%\s*(이상|이하|미만|초과|부터|까지)?/);
+    const op = match && (bound(text, match.index + match[0].indexOf(match[1]), match[2]) || '이상');
+    if (!match || +match[1] < 1 || +match[1] > 100 || op === 'conflict') return empty('배터리는 “배터리 90% 이상”처럼 적어 주세요.');
+    add('배터리 ' + match[1] + '% ' + op, item => compare(battery(item), +match[1], op));
   }
   if (text && filters.length === (device && !kind ? 1 : 0) && !cheap && !penFirst) {
     // Retain literal searches for unrecognised product names and title fragments.
@@ -157,6 +159,7 @@ function compare(actual, target, operator) {
     case '이상': return actual >= target;
     case '초과': return actual > target;
     case '미만': return actual < target;
-    default: return actual <= target;
+    case '이하': return actual <= target;
+    default: return false;
   }
 }
