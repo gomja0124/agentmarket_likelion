@@ -6,6 +6,7 @@ import { browseInventory } from './browse.js';
 import { examplePage, getExample } from './example-catalog.js';
 import { matchListings } from './matching.js';
 import { listingAdvice } from './listing-advice.js';
+import { handleListingInquiries } from './listing-inquiries.js';
 import { purchaseRequestResponse } from './purchase-api.js';
 import { demandFromRequest, matchDemand, patchDemand, publicDemandView } from './reverse-market.js';
 import { authConfigFromEnv, authenticate, issueToken, requireScope, requiredScope, SCOPES } from './auth.js';
@@ -168,6 +169,8 @@ export function createApiServer({
       context = authenticate(request, store, auth, now());
       requireScope(context, requiredScope(method, path));
       if (['POST', 'PATCH', 'PUT'].includes(method)) body = await parseJsonBody(request, response);
+
+      if (handleListingInquiries({ store, context, segments, method, body, response, send })) return;
 
       if (method === 'GET' && segments.join('/') === 'api/me') {
         send(response, 200, {

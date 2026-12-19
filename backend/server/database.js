@@ -8,7 +8,7 @@ import { matchesModel } from './model-matching.js';
 import { modelDetails } from './model-specs.js';
 import { matchDemand } from './reverse-market.js';
 
-const migrationPaths = ['./migrations/001_step1.sql', './migrations/002_agent_tokens.sql', './migrations/003_reverse_market.sql', './migrations/004_web_auth.sql', './migrations/005_recovery.sql', './migrations/006_connection_messages.sql']
+const migrationPaths = ['./migrations/001_step1.sql', './migrations/002_agent_tokens.sql', './migrations/003_reverse_market.sql', './migrations/004_web_auth.sql', './migrations/005_recovery.sql', './migrations/006_connection_messages.sql', './migrations/007_listing_inquiries.sql']
   .map(file => fileURLToPath(new URL(file, import.meta.url)));
 const json = value => JSON.stringify(value ?? []);
 const parseJson = value => JSON.parse(value || '[]');
@@ -516,6 +516,7 @@ export class Store {
   }
   purgeOldConnectionMessages(before) {
     this.db.prepare('DELETE FROM connection_messages WHERE created_at < ?').run(before);
+    this.db.prepare('DELETE FROM listing_inquiry_messages WHERE created_at < ?').run(before);
   }
   listConnectionRequests(userId) {
     return this.db.prepare('SELECT c.*, l.title AS listing_title FROM connection_requests c JOIN listings l ON l.id = c.listing_id WHERE c.buyer_id = ? OR c.seller_id = ? ORDER BY c.created_at DESC')

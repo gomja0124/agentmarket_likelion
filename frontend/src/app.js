@@ -7,7 +7,7 @@ import { prepareListingPhoto } from './photo.js';
 
 const root = document.querySelector('#app');
 const state = { page: 'home', myListings: [], drafts: [], purchaseRequests: [], results: [], selected: null,
-  listingDraft: null, purchaseDraft: null, publicDemands: [], connections: [], notifications: [], listingAdvice: null,
+  listingDraft: null, purchaseDraft: null, publicDemands: [], connections: [], inquiries: [], notifications: [], listingAdvice: null,
   adviceIncludeSamples: false,
   selectedDemand: null, sellerMatches: [], matchingListing: null, chatConnection: null, chatMessages: [],
   tokens: [], issuedToken: null, demoAuth: false, webSession: null,
@@ -60,7 +60,8 @@ function navigation() {
   const selected = state.page === 'home' ? (buyer ? 'browse' : 'mine') : state.page;
   const links = buyer ? [['browse', '매물 찾기'], ['buy', '구매 조건'], ['demand', '구해요·알림']]
     : [['mine', '내 판매글'], ['seller-opportunities', '맞는 구해요'], ['sell', '판매글 작성']];
-  return [...links, ['agent', 'AI 연결']].map(([key, label]) =>
+  const pending = state.inquiries.filter(item => !item.isBuyer && item.status === 'PENDING').length;
+  return [...links, ['inquiries', `문의·대화${pending ? ' '+pending : ''}`], ['agent', 'AI 연결']].map(([key, label]) =>
     `<button class="nav-link ${selected === key ? 'active' : ''}" ${key === 'sell' ? 'data-new-listing' : 'data-nav="' + key + '"'}>${label}</button>`).join('');
 }
 
@@ -269,6 +270,17 @@ function results() {
     ${needs.length ? `<div class="section-heading compact needs-heading"><div><h2>확인이 필요한 매물 <span>${needs.length}</span></h2><p>정보가 부족해 판매자에게 확인이 필요한 후보예요.</p></div></div>${group(needs, 'needs')}` : ''}${karrotPanel(state.purchaseDraft)}</main>`;
 }
 
+function listingInquiryAction(item) {
+  if (item.isExample || item.isSample) return '<p class="detail-note">가상·시연용 매물은 거래할 수 없어 판매자에게 문의할 수 없어요.</p>';
+  if (state.guest) return '<a class="btn btn-dark detail-action" href="/login">로그인하고 판매자에게 문의</a>';
+  if (isDemo || item.sellerId === state.webSession?.userId) return '';
+  const inquiry = state.inquiries.find(value => value.isBuyer && value.listingId === item.id);
+  if (inquiry?.status === 'ACCEPTED') return `<button class="btn btn-dark detail-action" data-open-inquiry="${esc(inquiry.id)}">판매자와 대화하기</button>`;
+  if (inquiry) return `<button class="btn btn-outline detail-action" data-nav="inquiries">${inquiry.status === 'PENDING' ? '판매자 수락 대기 · 문의 내역 보기' : '문의 처리 내역 보기'}</button>`;
+  if (item.status !== 'ACTIVE' || listingNeedsVerification(item)) return '<p class="detail-note">현재 판매 가능한 매물인지 확인한 뒤 문의할 수 있어요.</p>';
+  return `<button class="btn btn-dark detail-action" data-create-inquiry="${esc(item.id)}">판매자에게 문의하기</button><p class="detail-note">문의 요청을 보내면 판매자가 수락한 뒤 사이트 안에서 1:1로 대화할 수 있어요.</p>`;
+}
+
 function detail() {
   const item = state.selected;
   if (!item) return browse();
@@ -277,7 +289,7 @@ function detail() {
   return `<main class="container detail-page"><button class="back-link" data-back-list data-fallback="${state.results.length ? 'results' : 'browse'}">← 이전 목록으로 돌아가기</button><div class="detail-grid"><div class="detail-visual visual-${item.category.toLowerCase()}">${productArt(item)}</div>
     <div class="detail-copy"><div class="detail-kicker">${categories[item.category]} <span>·</span> ${esc(item.brand || '')}${localLab ? ' · 로컬 테스트 전용' : item.isExample ? ' · 가상 매물 · 거래 불가' : item.isSample ? ' <span>·</span> 시연용 매물' : item.sellerAttestedAt ? ' <span>·</span> 판매자 자체 확인' : ' <span>·</span> 판매자 등록'}</div><h1>${esc((localLab || item.isExample) && item.model ? item.model + (item.storageGb ? " " + item.storageGb + "GB" : "") : item.title)}</h1><div class="detail-price">${formatPrice(item.priceKrw)}</div><div class="detail-divider"></div>
     ${staleResult ? `<div class="result-detail needs"><strong>${icon('alert', 18)} 검색 뒤 판매 정보가 변경됨</strong><p>현재 표시된 가격·상태를 확인하고 새 정보로 다시 검색해 주세요. 이전의 조건 충족 판정은 적용하지 않습니다.</p><button class="btn btn-outline" data-refresh-results>현재 정보로 다시 검색</button></div>` : result ? `<div class="result-detail ${result.matchStatus === 'MATCH' ? 'matched' : 'needs'}"><strong>${result.matchStatus === 'MATCH' ? `${icon('check', 18)} 조건에 맞는 매물` : `${icon('alert', 18)} 확인이 필요한 매물`}</strong><p>${result.matchedFields?.length ? `충족: ${result.matchedFields.map(labelFor).map(esc).join(', ')}` : ''}</p>${result.missingFields?.length ? `<p>확인 필요: ${result.missingFields.map(labelFor).map(esc).join(', ')}</p>` : ''}</div>` : missingBox(item.missingFields)}
-    <div class="detail-table"><div><span>모델</span><strong>${esc(item.model || '확인 필요')}</strong></div><div><span>저장 용량</span><strong>${item.storageGb ? `${esc(item.storageGb)}GB` : '확인 필요'}</strong></div><div><span>제품 상태</span><strong>${conditions[item.condition] || '확인 필요'}</strong></div><div><span>구성품</span><strong>${esc(item.accessories || '확인 필요')}</strong></div>${!localLab && item.sellerAttestedAt ? `<div><span>판매자 확인일</span><strong>${new Date(item.availabilityCheckedAt).toLocaleDateString('ko-KR')}</strong></div>` : ''}</div>${localLab || item.isExample ? "" : `<div class="detail-note">${icon("shield", 19)} 판매자가 직접 입력한 정보예요. 거래 전 실물과 상태를 확인해 주세요.</div>`}${currentRole() === "buyer" && item.model ? `<button class="btn btn-outline detail-action" data-query="${esc(item.model)}">같은 모델 매물 모두 보기 ${icon('arrow', 17)}</button>` : ''}</div></div>
+    <div class="detail-table"><div><span>모델</span><strong>${esc(item.model || '확인 필요')}</strong></div><div><span>저장 용량</span><strong>${item.storageGb ? `${esc(item.storageGb)}GB` : '확인 필요'}</strong></div><div><span>제품 상태</span><strong>${conditions[item.condition] || '확인 필요'}</strong></div><div><span>구성품</span><strong>${esc(item.accessories || '확인 필요')}</strong></div>${!localLab && item.sellerAttestedAt ? `<div><span>판매자 확인일</span><strong>${new Date(item.availabilityCheckedAt).toLocaleDateString('ko-KR')}</strong></div>` : ''}</div>${localLab || item.isExample ? "" : `<div class="detail-note">${icon("shield", 19)} 판매자가 직접 입력한 정보예요. 거래 전 실물과 상태를 확인해 주세요.</div>`}${listingInquiryAction(item)}${currentRole() === "buyer" && item.model ? `<button class="btn btn-outline detail-action" data-query="${esc(item.model)}">같은 모델 매물 모두 보기 ${icon('arrow', 17)}</button>` : ''}</div></div>
     <section class="description-section"><h2>${item.isExample ? '가상 매물 설명' : '판매자의 설명'}</h2><p>${esc(item.description || '설명이 없습니다.')}</p></section></main>`;
 }
 
@@ -352,11 +364,19 @@ function sellerDemandPage() {
     }).join('')}</div>` : `<div class="empty-state"><h3>아직 맞는 공개 수요가 없어요</h3><p>새 수요가 등록되면 알림에서 확인할 수 있어요.</p></div>`}</main>`;
 }
 
+function inquiriesPage() {
+  const seller = currentRole() === 'seller';
+  const rows = state.inquiries.filter(item => item.isBuyer !== seller);
+  return `<main class="container page-main"><div class="page-intro"><span class="section-kicker">LISTING INQUIRIES</span><h1>문의·대화</h1><p>${seller ? '내 매물에 도착한 문의예요. 수락한 상대와 1:1로 대화할 수 있어요.' : '매물 상세에서 보낸 문의예요. 판매자가 수락하면 대화를 열 수 있어요.'}</p><button class="btn btn-outline" data-refresh-inquiries>새로고침</button></div>
+    ${rows.length ? `<div class="draft-list">${rows.map(item => `<div class="demand-row"><div><span class="status-pill ${item.status === 'ACCEPTED' ? 'active' : 'draft'}">${({PENDING:'수락 대기',ACCEPTED:'대화 가능',DECLINED:'문의 거절'})[item.status]}</span><h3>${esc(item.listingTitle)}</h3><p>${new Date(item.createdAt).toLocaleString('ko-KR')}</p><button class="btn btn-plain" data-detail="${esc(item.listingId)}">매물 상세</button></div><div class="demand-actions">${item.status === 'ACCEPTED' ? `<button class="btn btn-dark" data-open-inquiry="${esc(item.id)}">대화 열기</button>` : item.status === 'PENDING' && !item.isBuyer ? `<button class="btn btn-dark" data-inquiry-action="accept" data-inquiry-id="${esc(item.id)}">문의 수락</button><button class="btn btn-outline" data-inquiry-action="decline" data-inquiry-id="${esc(item.id)}">거절</button>` : item.status === 'PENDING' ? '<span>판매자 수락을 기다리고 있어요.</span>' : '<span>판매자가 문의를 거절했어요.</span>'}</div></div>`).join('')}</div>` : `<div class="empty-state"><h2>${seller ? '아직 받은 문의가 없어요' : '아직 보낸 문의가 없어요'}</h2><p>${seller ? '등록한 실매물에 문의가 오면 이곳에 표시돼요.' : '관심 있는 실매물 상세에서 판매자에게 문의해 보세요.'}</p></div>`}</main>`;
+}
+
 function chatPage() {
   const connection = state.chatConnection;
   if (!connection) return currentRole() === 'seller' ? mine() : demandPage();
-  return `<main class="container page-main chat-page"><button class="back-link" data-nav="${currentRole() === 'seller' ? 'mine' : 'demand'}">← 연결 내역으로 돌아가기</button>
-    <div class="page-intro"><span class="section-kicker">ACCEPTED CONNECTION</span><h1>연결된 상대와 대화</h1><p>${esc(connection.listingTitle || '매물')} · 구매자가 연결을 수락한 뒤에만 대화할 수 있음.</p></div>
+  const direct = connection.kind === 'INQUIRY';
+  return `<main class="container page-main chat-page"><button class="back-link" data-nav="${direct ? 'inquiries' : currentRole() === 'seller' ? 'mine' : 'demand'}">← ${direct ? '문의' : '연결'} 내역으로 돌아가기</button>
+    <div class="page-intro"><span class="section-kicker">${direct ? 'LISTING CONVERSATION' : 'ACCEPTED CONNECTION'}</span><h1>${direct ? (connection.isBuyer ? '판매자와 1:1 대화' : '구매자와 1:1 대화') : '연결된 상대와 대화'}</h1><p>${esc(connection.listingTitle || '매물')} · ${direct ? '판매자가 문의를 수락한 대화예요.' : '구매자가 연결을 수락한 뒤에만 대화할 수 있음.'}</p><button class="btn btn-outline" data-refresh-chat>대화 새로고침</button></div>
     <div class="result-summary">${icon('shield', 20)} <span>공공장소에서의 확인 일정만 조율하세요. 전화번호·이메일·외부 링크·계좌번호는 전송할 수 없음. 정확한 주소나 선입금도 요청하지 마세요. 대화는 30일 뒤 서비스 목록에서 삭제됨. 운영 백업에는 더 오래 남을 수 있음. 이 서비스는 결제를 처리하지 않음.</span></div>
     <div class="chat-thread" aria-label="거래 대화">${state.chatMessages.length ? state.chatMessages.map(message => `<div class="chat-message ${message.fromMe ? 'mine' : ''}"><strong>${message.fromMe ? '나' : '상대방'}</strong><p>${esc(message.body)}</p><small>${new Date(message.createdAt).toLocaleString('ko-KR')}</small></div>`).join('') : '<p class="no-drafts">아직 대화가 없음. 기기 상태 확인이나 공공장소 만남 일정을 이야기해 보세요.</p>'}</div>
     <form id="chat-form" class="chat-form"><label class="field"><span class="field-label">메시지 · 최대 500자</span><textarea name="message" maxlength="500" rows="3" required placeholder="예: 토요일 오후 공공장소에서 기기 상태를 확인할 수 있나요?"></textarea></label><button class="btn btn-dark" type="submit">메시지 보내기</button></form></main>`;
@@ -384,7 +404,7 @@ function render() {
   document.documentElement.dataset.marketRole = currentRole();
   document.title = currentRole() === 'seller' ? '판매자 작업대 · Agent Market' : '매물 찾기 · Agent Market';
   const pages = { home, browse, sell, 'review-listing': reviewListing, buy, 'review-request': reviewRequest, results, detail, mine, 'seller-opportunities': sellerOpportunities, verify: verifyListingPage,
-    demand: demandPage, 'seller-demand': sellerDemandPage, chat: chatPage, agent: agentPage };
+    demand: demandPage, inquiries: inquiriesPage, 'seller-demand': sellerDemandPage, chat: chatPage, agent: agentPage };
   root.innerHTML = `${header()}
 ${state.notice ? `<div class="toast success" role="status">${esc(state.notice)}<button class="toast-close" aria-label="알림 닫기" data-dismiss-toast>×</button></div>` : ''}${state.error ? `<div class="toast error" role="alert">${esc(state.error)}<button class="toast-close" aria-label="알림 닫기" data-dismiss-toast>×</button></div>` : ''}${(pages[state.page] || home)()}${footer()}`;
   attach();
@@ -676,12 +696,46 @@ function attach() {
       navigate('chat', { chatConnection: connection, chatMessages });
     } catch (error) { showError(error); }
   }));
+  root.querySelectorAll('[data-create-inquiry]').forEach(button => button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const inquiry = await api.createListingInquiry(button.dataset.createInquiry);
+      await refresh();
+      if (inquiry.status === 'ACCEPTED') {
+        const chatMessages = await api.listInquiryMessages(inquiry.id);
+        navigate('chat', { chatConnection: { ...inquiry, kind: 'INQUIRY' }, chatMessages });
+      } else {
+        navigate('inquiries');
+        state.notice = '판매자에게 문의 요청을 보냈어요. 수락되면 대화할 수 있어요.'; render();
+      }
+    } catch (error) { button.disabled = false; showError(error); }
+  }));
+  root.querySelectorAll('[data-inquiry-action]').forEach(button => button.addEventListener('click', async () => {
+    try { await api.respondListingInquiry(button.dataset.inquiryId, button.dataset.inquiryAction); await refresh(); render(); }
+    catch (error) { showError(error); }
+  }));
+  root.querySelectorAll('[data-open-inquiry]').forEach(button => button.addEventListener('click', async () => {
+    try {
+      const inquiry = state.inquiries.find(item => item.id === button.dataset.openInquiry);
+      const chatMessages = await api.listInquiryMessages(inquiry.id);
+      navigate('chat', { chatConnection: { ...inquiry, kind: 'INQUIRY' }, chatMessages });
+    } catch (error) { showError(error); }
+  }));
+  root.querySelector('[data-refresh-inquiries]')?.addEventListener('click', async () => {
+    try { state.inquiries = await api.listListingInquiries(); render(); } catch (error) { showError(error); }
+  });
+  const loadChat = () => state.chatConnection?.kind === 'INQUIRY'
+    ? api.listInquiryMessages(state.chatConnection.id) : api.listConnectionMessages(state.chatConnection.id);
+  root.querySelector('[data-refresh-chat]')?.addEventListener('click', async () => {
+    try { state.chatMessages = await loadChat(); render(); } catch (error) { showError(error); }
+  });
   root.querySelector('#chat-form')?.addEventListener('submit', async event => {
     event.preventDefault();
     const message = event.currentTarget.elements.message.value.trim();
     try {
-      await api.sendConnectionMessage(state.chatConnection.id, message);
-      state.chatMessages = await api.listConnectionMessages(state.chatConnection.id);
+      if (state.chatConnection.kind === 'INQUIRY') await api.sendInquiryMessage(state.chatConnection.id, message);
+      else await api.sendConnectionMessage(state.chatConnection.id, message);
+      state.chatMessages = await loadChat();
       render(); root.querySelector('.chat-thread')?.scrollTo({ top: 999999 });
     } catch (error) { showError(error); }
   });
@@ -715,9 +769,9 @@ function attach() {
 
 async function refresh() {
   lookupVersion++;
-  [state.catalog, state.myListings, state.drafts, state.purchaseRequests, state.publicDemands, state.connections, state.notifications, state.tokens] = await Promise.all([
+  [state.catalog, state.myListings, state.drafts, state.purchaseRequests, state.publicDemands, state.connections, state.inquiries, state.notifications, state.tokens] = await Promise.all([
     readPage(state.browseOptions, state.showSamples, 0, state.examplesOnly), api.listMyListings(), api.listMyDrafts(), api.listMyPurchaseRequests(),
-    api.listMyPublicDemands(), api.listConnections(), api.listNotifications(), api.listAgentTokens(),
+    api.listMyPublicDemands(), api.listConnections(), api.listListingInquiries(), api.listNotifications(), api.listAgentTokens(),
   ]);
 }
 
@@ -740,7 +794,7 @@ try {
       state.examplesOnly = true;
       state.catalog = await readPage(initialBrowse, false, 0, true);
     }
-    state.page = ({ '#browse': 'browse', '#sell': 'sell', '#buy': 'buy', '#mine': 'mine', '#seller-opportunities': 'seller-opportunities', '#demand': 'demand', '#agent': 'agent' })[location.hash] || 'home';
+    state.page = ({ '#browse': 'browse', '#sell': 'sell', '#buy': 'buy', '#mine': 'mine', '#seller-opportunities': 'seller-opportunities', '#demand': 'demand', '#inquiries': 'inquiries', '#agent': 'agent' })[location.hash] || 'home';
   }
   history.replaceState({ page: state.page, scrollY: window.scrollY }, '', location.href);
   window.addEventListener('popstate', event => {

@@ -213,6 +213,23 @@ export const api = {
   async listConnections() {
     return isDemo ? [] : request('/api/connection-requests/mine');
   },
+  async listListingInquiries() {
+    return isDemo ? [] : request('/api/listing-inquiries/mine');
+  },
+  async createListingInquiry(listingId) {
+    if (isDemo) throw new Error('실매물에 로그인한 뒤 문의할 수 있어요.');
+    return request(`/api/listings/${encodeURIComponent(listingId)}/inquiries`, { method: 'POST' });
+  },
+  async respondListingInquiry(inquiryId, action) {
+    if (isDemo) throw new Error('실매물에 로그인한 뒤 문의를 처리할 수 있어요.');
+    return request(`/api/listing-inquiries/${encodeURIComponent(inquiryId)}/${encodeURIComponent(action)}`, { method: 'POST' });
+  },
+  async listInquiryMessages(inquiryId) {
+    return request(`/api/listing-inquiries/${encodeURIComponent(inquiryId)}/messages`);
+  },
+  async sendInquiryMessage(inquiryId, message) {
+    return request(`/api/listing-inquiries/${encodeURIComponent(inquiryId)}/messages`, { method: 'POST', body: { message } });
+  },
   async createConnectionRequest(publicDemandId, listingId) {
     if (isDemo) throw new Error('연결 요청 기능은 백엔드를 실행한 뒤 이용할 수 있습니다.');
     return request('/api/connection-requests', { method: 'POST', body: { publicDemandId, listingId } });
